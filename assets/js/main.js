@@ -427,6 +427,20 @@ function setupProductionHandlers(storage) {
   const exportCsvBtn = document.getElementById('btn-export-csv');
   const importJsonBtn = document.getElementById('btn-import-json');
   const fileInput = document.getElementById('import-file-input');
+  const monthlyHistoryContainer = document.getElementById('monthly-history-container');
+
+  if (monthlyHistoryContainer) {
+    monthlyHistoryContainer.addEventListener('click', (e) => {
+      const toggleBtn = e.target.closest('[data-action="toggle-month-history"]');
+      if (!toggleBtn) return;
+
+      const monthKey = toggleBtn.getAttribute('data-month');
+      if (monthKey && window.UI && window.UI.toggleMonthlyHistoryMonth && window.UI.renderMonthlyHistory) {
+        window.UI.toggleMonthlyHistoryMonth(monthKey);
+        window.UI.renderMonthlyHistory(storage.getOrders());
+      }
+    });
+  }
 
   if (rangeFilter) {
     rangeFilter.addEventListener('change', () => {

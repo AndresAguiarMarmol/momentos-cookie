@@ -22,6 +22,7 @@ La aplicación permite:
 - **Registrar y editar pedidos:** Formulario dinámico con soporte para galletas individuales o combos/kits (con empaques especiales y kits de pintura comestible opcionales) y cálculo automático de totales.
 - **Planificar entregas (Vista de Planificación):** Agrupación y orden cronológico por fecha comprometida, con semáforo de urgencia (*Hoy*, *Esta semana*, *Próximas semanas*, *Atrasados / Urgentes*) y cambio rápido de estados.
 - **Búsqueda y gestión global:** Filtrado instantáneo por cliente, teléfono o código de pedido, con opciones completas de edición y eliminación.
+- **Producción, finanzas e historial mensual:** Consolidado de galletas por hornear, métricas globales y desglose mensual con totales (pedidos, galletas, facturado, cobrado, por cobrar) y expansión interactiva de pedidos por mes.
 - **Persistencia local resiliente:** Almacenamiento modular en el navegador (`localStorage` / `IndexedDB`), preparado para futuras sincronizaciones con APIs en la nube.
 
 ---
@@ -52,7 +53,8 @@ La aplicación permite:
 3. **Planificación y semáforo:** Crear pedidos con entrega hoy, en 24h, fecha pasada y semanas futuras. Verificar que se clasifiquen correctamente en los bloques y que las alertas visuales destaquen los urgentes/atrasados.
 4. **Búsqueda y filtros:** Filtrar por texto (nombre, teléfono) y por estado (`Pendiente`, `En producción`, `Listo para entrega`, `Entregado`, `Cancelado`).
 5. **Transición de estados:** Usar los botones de acción rápida para pasar a "Listo" o "Entregado" y comprobar actualización inmediata en pantalla y almacenamiento.
-6. **Vista móvil:** Probar en DevTools con viewport móvil (375x667 o 390x844px).
+6. **Historial mensual con totales:** Abrir la pestaña *Producción & Métricas*, verificar el desglose mensual ordenado del mes más reciente al más antiguo, comprobar la fila de Total General (excluyendo cancelados), pulsar sobre un mes para expandir sus pedidos y abrir el detalle de un pedido.
+7. **Vista móvil:** Probar en DevTools con viewport móvil (375x667 o 390x844px).
 
 ---
 

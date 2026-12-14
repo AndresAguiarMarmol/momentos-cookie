@@ -591,6 +591,29 @@
         </div>
       </div>
 
+      <!-- Historial Mensual con Totales (Spec 014) -->
+      <div id="monthly-history-section" class="bg-white p-5 sm:p-6 rounded-2xl border border-[#E8E1D7] shadow-xs space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-[#F0EAE1] pb-3">
+          <div>
+            <h3 class="font-bold text-sm sm:text-base text-cocoa-900 flex items-center gap-2">
+              <i data-lucide="bar-chart-3" class="w-4 h-4 sm:w-5 sm:h-5 text-cookie-500"></i>
+              <span class="sm:hidden">Historial Mensual</span>
+              <span class="hidden sm:inline">Historial Mensual con Totales</span>
+            </h3>
+            <p class="text-xs text-[#7A6A60] mt-0.5">
+              Resumen de pedidos, galletas y finanzas por mes. Toca cualquier mes para ver el detalle de sus pedidos.
+            </p>
+          </div>
+          <span id="monthly-history-badge" class="self-start sm:self-auto px-2.5 py-1 rounded-full text-xs font-bold bg-cookie-50 text-cookie-800 border border-cookie-200 whitespace-nowrap">
+            0 meses
+          </span>
+        </div>
+
+        <div id="monthly-history-container">
+          <!-- Inyectado dinámicamente por UI.renderMonthlyHistory -->
+        </div>
+      </div>
+
       <!-- Planilla de Horneado de Cocina -->
       <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
         
@@ -678,7 +701,7 @@
        ======================================================================= -->
   <footer class="mt-auto bg-white border-t border-[#E8E1D7] py-4 px-4 sm:px-6 lg:px-8 text-xs text-[#7A6A60] shadow-xs">
     <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-center text-center gap-x-2 gap-y-1">
-      <span>Análisis/Diseño de Andres Aguiar V 2611.04 Santiago de Chile Noviembre 2026</span>
+      <span>Análisis/Diseño de Andres Aguiar V 2612.14 Santiago de Chile Diciembre 2026</span>
       <span class="text-[#A89F91]">-</span>
       <span>Contacto <a href="tel:+56933395447" class="font-semibold text-cookie-700 hover:text-cookie-800 underline underline-offset-2 transition-colors">+56933395447</a></span>
       <span class="text-[#A89F91]">-</span>

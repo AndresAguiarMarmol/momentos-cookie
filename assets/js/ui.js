@@ -721,6 +721,9 @@ function renderProductionView(orders = [], options = {}) {
   if (elGalletas) elGalletas.textContent = `${prod.totalGalletas} u.`;
   if (elCount) elCount.textContent = `En ${prod.ordenesContadas} pedido${prod.ordenesContadas === 1 ? '' : 's'}`;
 
+  // 1b. Historial Mensual con Totales (Spec 014)
+  renderMonthlyHistory(orders, { hoy });
+
   // 2. Lotes de galletas por sabor
   const bakingList = document.getElementById('production-baking-list');
   if (bakingList) {
@@ -788,6 +791,328 @@ function renderProductionView(orders = [], options = {}) {
     } else {
       packagingList.innerHTML = html;
     }
+  }
+}
+
+const expandedMonthlyHistorySet = new Set();
+
+function toggleMonthlyHistoryMonth(periodoKey) {
+  if (!periodoKey) return false;
+  if (expandedMonthlyHistorySet.has(periodoKey)) {
+    expandedMonthlyHistorySet.delete(periodoKey);
+    return false;
+  }
+  expandedMonthlyHistorySet.add(periodoKey);
+  return true;
+}
+
+function escapeHtmlAttr(text) {
+  return String(text || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function getMonthlyBadgeClasses(tipoPeriodo) {
+  if (tipoPeriodo === 'actual') {
+    return 'bg-cookie-100 text-cookie-800 border border-cookie-300';
+  }
+  if (tipoPeriodo === 'proximo') {
+    return 'bg-sky-100 text-sky-800 border border-sky-200';
+  }
+  if (tipoPeriodo === 'historico') {
+    return 'bg-[#F0EAE1] text-[#5A4A42] border border-[#DCD3C7]';
+  }
+  return 'bg-gray-100 text-gray-700 border border-gray-200';
+}
+
+function getOrderStatusPillClasses(status) {
+  switch (status) {
+    case 'Entregado':
+      return 'bg-emerald-100 text-emerald-800';
+    case 'Listo para entrega':
+      return 'bg-blue-100 text-blue-800';
+    case 'En producción':
+      return 'bg-amber-100 text-amber-800';
+    case 'Cancelado':
+      return 'bg-red-100 text-red-700';
+    default:
+      return 'bg-[#F0EAE1] text-[#5A4A42]';
+  }
+}
+
+/**
+ * Genera el HTML responsivo del Historial Mensual con Totales (tabla PC + tarjetas móvil)
+ * y detalle expandible de pedidos por mes.
+ */
+function renderMonthlyHistoryHtml(historial, options = {}) {
+  const format = options.format || (OrdersHelper ? OrdersHelper.formatearMoneda : m => `$${m}`);
+  const expandedSet = options.expandedMonths instanceof Set ? options.expandedMonths : expandedMonthlyHistorySet;
+
+  if (!historial || !Array.isArray(historial.meses) || historial.meses.length === 0) {
+    return `
+      <div class="text-center py-8 px-4 rounded-xl bg-[#FAF7F2] border border-dashed border-[#DCD3C7]">
+        <p class="text-sm font-semibold text-cocoa-900">Aún no hay historial mensual disponible</p>
+        <p class="text-xs text-[#7A6A60] mt-1">Cuando registres pedidos, aquí verás el resumen de totales mes a mes.</p>
+      </div>
+    `;
+  }
+
+  const { meses, totalesGenerales } = historial;
+
+  const renderMonthOrdersDetail = (mes) => {
+    if (!mes.pedidos || mes.pedidos.length === 0) {
+      return `<p class="text-xs text-[#7A6A60] italic py-2">No hay pedidos registrados en este mes.</p>`;
+    }
+
+    return `
+      <div class="space-y-2">
+        ${mes.pedidos.map(p => {
+          const safeName = escapeHtmlAttr(p.customerName);
+          const safeId = escapeHtmlAttr(p.id);
+          const safeDate = escapeHtmlAttr(p.deliveryDate || 'Sin fecha');
+          const safeStatus = escapeHtmlAttr(p.status);
+          const statusClasses = getOrderStatusPillClasses(p.status);
+          const rowOpacity = p.esCancelado ? 'opacity-65 bg-red-50/40 border-red-100' : 'bg-white border-[#EDE5DA]';
+
+          return `
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-3 rounded-xl border ${rowOpacity}">
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-bold text-xs sm:text-sm text-cocoa-900 truncate">${safeName}</span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${statusClasses}">${safeStatus}</span>
+                </div>
+                <div class="text-[11px] text-[#7A6A60] mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                  <span>Entrega: <strong class="text-cocoa-800">${safeDate}</strong></span>
+                  <span>· ${p.galletas} galleta${p.galletas === 1 ? '' : 's'}</span>
+                  <span class="font-mono text-[10px] text-[#8C7B72]">${safeId}</span>
+                </div>
+              </div>
+              <div class="flex items-center justify-between sm:justify-end gap-3 pt-1 sm:pt-0 border-t sm:border-t-0 border-[#F2ECE4]">
+                <div class="text-left sm:text-right text-xs">
+                  ${p.esCancelado
+                    ? `<span class="text-red-700 font-semibold">Excluido del total</span>`
+                    : `
+                      <div class="font-bold text-cocoa-900">${format(p.total)}</div>
+                      <div class="text-[11px] ${p.saldo > 0 ? 'text-cookie-700 font-semibold' : 'text-emerald-700 font-medium'}">
+                        ${p.saldo > 0 ? `Saldo: ${format(p.saldo)}` : 'Pagado'}
+                      </div>
+                    `
+                  }
+                </div>
+                <button type="button" data-action="view-detail" data-id="${safeId}"
+                  class="px-3 py-1.5 rounded-lg bg-cookie-50 hover:bg-cookie-100 text-cookie-800 border border-cookie-200 text-xs font-bold transition-colors whitespace-nowrap">
+                  Ver detalle
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  };
+
+  // Vista Escritorio: Tabla semántica con filas expandibles
+  const desktopRows = meses.map(mes => {
+    const isExpanded = expandedSet.has(mes.periodoKey);
+    const isCurrent = mes.tipoPeriodo === 'actual';
+    const badgeClass = getMonthlyBadgeClasses(mes.tipoPeriodo);
+    const rowHighlight = isCurrent ? 'bg-cookie-50/60 hover:bg-cookie-50' : 'hover:bg-[#FAF7F2]';
+    const safeKey = escapeHtmlAttr(mes.periodoKey);
+
+    return `
+      <tr class="${rowHighlight} border-b border-[#F0EAE1] transition-colors">
+        <td class="py-3 px-3">
+          <button type="button" data-action="toggle-month-history" data-month="${safeKey}" aria-expanded="${isExpanded ? 'true' : 'false'}"
+            class="w-full flex items-center gap-2 text-left group focus:outline-none">
+            <i data-lucide="${isExpanded ? 'chevron-down' : 'chevron-right'}" class="w-4 h-4 text-cookie-600 shrink-0 transition-transform"></i>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-bold text-sm text-cocoa-900 group-hover:text-cookie-700 transition-colors">${escapeHtmlAttr(mes.periodoNombre)}</span>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${badgeClass}">${escapeHtmlAttr(mes.etiquetaPeriodo)}</span>
+            </div>
+          </button>
+        </td>
+        <td class="py-3 px-3 text-right tabular-nums">
+          <span class="font-bold text-sm text-cocoa-900">${mes.totalPedidos}</span>
+          ${mes.pedidosCancelados > 0
+            ? `<span class="block text-[10px] text-red-600 font-medium">${mes.pedidosCancelados} canc.</span>`
+            : ''
+          }
+        </td>
+        <td class="py-3 px-3 text-right tabular-nums text-sm font-semibold text-amber-900">
+          ${mes.totalGalletas} u.
+        </td>
+        <td class="py-3 px-3 text-right tabular-nums text-sm font-bold text-cocoa-900">
+          ${format(mes.totalFacturado)}
+        </td>
+        <td class="py-3 px-3 text-right tabular-nums text-sm font-bold text-emerald-700">
+          ${format(mes.totalCobrado)}
+        </td>
+        <td class="py-3 px-3 text-right tabular-nums text-sm font-bold ${mes.saldoPendiente > 0 ? 'text-cookie-700' : 'text-[#8C7B72]'}">
+          ${format(mes.saldoPendiente)}
+        </td>
+      </tr>
+      ${isExpanded ? `
+        <tr class="bg-[#FAF7F2]/80 border-b border-[#E8E1D7]">
+          <td colspan="6" class="p-3 sm:p-4">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold uppercase tracking-wider text-cookie-800">
+                Pedidos de ${escapeHtmlAttr(mes.periodoNombre)} (${mes.pedidos.length})
+              </span>
+            </div>
+            ${renderMonthOrdersDetail(mes)}
+          </td>
+        </tr>
+      ` : ''}
+    `;
+  }).join('');
+
+  const desktopTableHtml = `
+    <div class="hidden md:block overflow-x-auto rounded-xl border border-[#EDE5DA]">
+      <table class="w-full border-collapse text-left">
+        <thead class="bg-[#FAF7F2] border-b border-[#E8E1D7] text-[11px] font-bold uppercase tracking-wider text-[#7A6A60]">
+          <tr>
+            <th scope="col" class="py-3 px-3">Mes / Año</th>
+            <th scope="col" class="py-3 px-3 text-right">Pedidos</th>
+            <th scope="col" class="py-3 px-3 text-right">Galletas</th>
+            <th scope="col" class="py-3 px-3 text-right">Facturado</th>
+            <th scope="col" class="py-3 px-3 text-right">Cobrado</th>
+            <th scope="col" class="py-3 px-3 text-right">Por Cobrar</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${desktopRows}
+        </tbody>
+        <tfoot class="bg-cookie-50/70 border-t-2 border-cookie-200 font-bold text-cocoa-900">
+          <tr>
+            <td class="py-3 px-3 text-sm">
+              Total General
+              <span class="text-[11px] font-medium text-[#7A6A60] ml-1">(${totalesGenerales.totalMeses} ${totalesGenerales.totalMeses === 1 ? 'mes' : 'meses'})</span>
+            </td>
+            <td class="py-3 px-3 text-right tabular-nums text-sm">
+              ${totalesGenerales.totalPedidos}
+              ${totalesGenerales.pedidosCancelados > 0
+                ? `<span class="block text-[10px] text-red-600 font-medium">${totalesGenerales.pedidosCancelados} canc.</span>`
+                : ''
+              }
+            </td>
+            <td class="py-3 px-3 text-right tabular-nums text-sm text-amber-900">${totalesGenerales.totalGalletas} u.</td>
+            <td class="py-3 px-3 text-right tabular-nums text-sm">${format(totalesGenerales.totalFacturado)}</td>
+            <td class="py-3 px-3 text-right tabular-nums text-sm text-emerald-700">${format(totalesGenerales.totalCobrado)}</td>
+            <td class="py-3 px-3 text-right tabular-nums text-sm text-cookie-700">${format(totalesGenerales.saldoPendiente)}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  `;
+
+  // Vista Móvil (iPhone): Tarjetas apiladas táctiles sin desborde horizontal
+  const mobileCardsHtml = `
+    <div class="md:hidden space-y-3">
+      ${meses.map(mes => {
+        const isExpanded = expandedSet.has(mes.periodoKey);
+        const isCurrent = mes.tipoPeriodo === 'actual';
+        const badgeClass = getMonthlyBadgeClasses(mes.tipoPeriodo);
+        const cardBorder = isCurrent ? 'border-cookie-300 bg-cookie-50/40' : 'border-[#E8E1D7] bg-[#FAF7F2]/60';
+        const safeKey = escapeHtmlAttr(mes.periodoKey);
+
+        return `
+          <div class="rounded-xl border ${cardBorder} overflow-hidden">
+            <button type="button" data-action="toggle-month-history" data-month="${safeKey}" aria-expanded="${isExpanded ? 'true' : 'false'}"
+              class="w-full p-3.5 text-left space-y-2.5 focus:outline-none">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <i data-lucide="${isExpanded ? 'chevron-down' : 'chevron-right'}" class="w-4 h-4 text-cookie-600 shrink-0"></i>
+                  <span class="font-bold text-sm text-cocoa-900">${escapeHtmlAttr(mes.periodoNombre)}</span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${badgeClass}">${escapeHtmlAttr(mes.etiquetaPeriodo)}</span>
+                </div>
+                <span class="text-xs font-bold text-amber-900 whitespace-nowrap">${mes.totalGalletas} u.</span>
+              </div>
+
+              <div class="flex items-center justify-between text-[11px] text-[#7A6A60]">
+                <span>
+                  <strong class="text-cocoa-900">${mes.totalPedidos}</strong> ${mes.totalPedidos === 1 ? 'pedido' : 'pedidos'}
+                  ${mes.pedidosCancelados > 0 ? `<span class="text-red-600 font-medium">(${mes.pedidosCancelados} canc.)</span>` : ''}
+                </span>
+                <span class="text-cookie-700 font-semibold">${isExpanded ? 'Ocultar pedidos' : 'Ver pedidos'}</span>
+              </div>
+
+              <div class="grid grid-cols-3 gap-2 pt-2 border-t border-[#EDE5DA] text-center">
+                <div class="bg-white/90 rounded-lg p-2 border border-[#F0EAE1]">
+                  <span class="block text-[10px] font-semibold text-[#7A6A60]">FACTURADO</span>
+                  <span class="block text-xs font-bold text-cocoa-900 mt-0.5">${format(mes.totalFacturado)}</span>
+                </div>
+                <div class="bg-emerald-50/70 rounded-lg p-2 border border-emerald-100">
+                  <span class="block text-[10px] font-semibold text-emerald-800">COBRADO</span>
+                  <span class="block text-xs font-bold text-emerald-700 mt-0.5">${format(mes.totalCobrado)}</span>
+                </div>
+                <div class="bg-cookie-50/70 rounded-lg p-2 border border-cookie-100">
+                  <span class="block text-[10px] font-semibold text-cookie-800">POR COBRAR</span>
+                  <span class="block text-xs font-bold ${mes.saldoPendiente > 0 ? 'text-cookie-700' : 'text-[#8C7B72]'} mt-0.5">${format(mes.saldoPendiente)}</span>
+                </div>
+              </div>
+            </button>
+
+            ${isExpanded ? `
+              <div class="p-3 bg-[#FAF7F2] border-t border-[#E8E1D7]">
+                ${renderMonthOrdersDetail(mes)}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('')}
+
+      <!-- Tarjeta Total General Móvil -->
+      <div class="rounded-xl border-2 border-cookie-200 bg-cookie-50/70 p-3.5 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-sm text-cocoa-900">Total General (${totalesGenerales.totalMeses} ${totalesGenerales.totalMeses === 1 ? 'mes' : 'meses'})</span>
+          <span class="text-xs font-bold text-amber-900">${totalesGenerales.totalPedidos} ped. · ${totalesGenerales.totalGalletas} u.</span>
+        </div>
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="bg-white rounded-lg p-2 border border-[#EDE5DA]">
+            <span class="block text-[10px] font-semibold text-[#7A6A60]">FACTURADO</span>
+            <span class="block text-xs font-bold text-cocoa-900 mt-0.5">${format(totalesGenerales.totalFacturado)}</span>
+          </div>
+          <div class="bg-emerald-50 rounded-lg p-2 border border-emerald-200">
+            <span class="block text-[10px] font-semibold text-emerald-800">COBRADO</span>
+            <span class="block text-xs font-bold text-emerald-700 mt-0.5">${format(totalesGenerales.totalCobrado)}</span>
+          </div>
+          <div class="bg-amber-50 rounded-lg p-2 border border-amber-200">
+            <span class="block text-[10px] font-semibold text-cookie-800">POR COBRAR</span>
+            <span class="block text-xs font-bold text-cookie-700 mt-0.5">${format(totalesGenerales.saldoPendiente)}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  return desktopTableHtml + mobileCardsHtml;
+}
+
+/**
+ * Renderiza el bloque del Historial Mensual con Totales en el DOM.
+ */
+function renderMonthlyHistory(orders = [], options = {}) {
+  if (typeof document === 'undefined') return;
+  const container = document.getElementById('monthly-history-container');
+  const badge = document.getElementById('monthly-history-badge');
+  if (!container || !ProductionHelper || typeof ProductionHelper.calcularHistorialMensual !== 'function') return;
+
+  const hoy = options.hoy || new Date();
+  const historial = ProductionHelper.calcularHistorialMensual(orders, hoy);
+
+  if (badge) {
+    const n = historial.totalesGenerales.totalMeses;
+    badge.textContent = `${n} ${n === 1 ? 'mes' : 'meses'}`;
+  }
+
+  container.innerHTML = renderMonthlyHistoryHtml(historial, {
+    expandedMonths: options.expandedMonths instanceof Set ? options.expandedMonths : expandedMonthlyHistorySet
+  });
+
+  if (typeof window !== 'undefined' && window.lucide && typeof window.lucide.createIcons === 'function') {
+    window.lucide.createIcons();
   }
 }
 
@@ -1292,6 +1617,9 @@ const UIModule = {
   renderPlanningView,
   renderAllOrdersView,
   renderProductionView,
+  renderMonthlyHistoryHtml,
+  renderMonthlyHistory,
+  toggleMonthlyHistoryMonth,
   openReceiptModal,
   openSettingsModal,
   openRestoreModal,

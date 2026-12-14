@@ -2,7 +2,7 @@
  * sw.js — Service Worker ligero para Momentos Cookie (PWA)
  */
 
-const CACHE_NAME = 'momentos-cookie-v2';
+const CACHE_NAME = 'momentos-cookie-v3';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
