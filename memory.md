@@ -16,8 +16,13 @@ Registro de todo lo que debe preservarse entre sesiones de trabajo: arquitectura
   - **Comportamiento:** Persiste los datos de contacto y marca del taller; si está vacío, aplica valores por defecto amigables ("Momentos Cookie", etc.).
 - **Clave:** `momentos_cookie_initialized`
   - **Tipo:** String (`"1"`). Indica que la usuaria ya inicializó/operó la aplicación, evitando que un vaciado deliberado o purga parcial sobrescriba datos con seed data antigua.
+- **Clave:** `momentos_cookie_customers` *(Spec 016)*
+  - **Tipo:** Array de objetos `Customer` serializados en JSON.
+  - **Comportamiento:** Directorio centralizado de clientes poblado automáticamente a partir de los pedidos existentes y sincronizado en cada nuevo pedido, edición manual o respaldo JSON.
+- **Clave:** `momentos_cookie_deleted_customers` *(Spec 016)*
+  - **Tipo:** Array de claves normalizadas de clientes eliminados manualmente del directorio, evitando que la sincronización automática los resucite a partir de pedidos antiguos (salvo que compren nuevamente o se creen de nuevo).
 - **Espejo Redundante `IndexedDB` (`momentos_cookie_db`, store `kv`):**
-  - Cada operación de escritura sincroniza automáticamente `orders`, `settings` e `initialized` en `IndexedDB` y solicita `navigator.storage.persist()`. Al iniciar la app (`hydrateFromMirror`), si `localStorage` fue purgado (p. ej. por ITP en Safari/iPhone), restaura automáticamente los pedidos reales desde `IndexedDB` antes de evaluar cualquier auto-recuperación inicial. Degrada silenciosamente si `IndexedDB` no está disponible.
+  - Cada operación de escritura sincroniza automáticamente `orders`, `customers`, `deletedCustomerKeys`, `settings` e `initialized` en `IndexedDB` y solicita `navigator.storage.persist()`. Al iniciar la app (`hydrateFromMirror`), si `localStorage` fue purgado (p. ej. por ITP en Safari/iPhone), restaura automáticamente los pedidos, clientes y configuraciones reales desde `IndexedDB` antes de evaluar cualquier auto-recuperación inicial. Degrada silenciosamente si `IndexedDB` no está disponible.
 
 ### B. Esquema del Pedido (`Order`)
 
@@ -87,6 +92,21 @@ Valores permitidos para estados:
 - **`orderType`:** `"individual"` | `"combo"` | `"mixto"`
 - **Retrocompatibilidad:** Si un pedido almacenado no contiene `items`, la función `normalizeOrder(order)` lo encapsula automáticamente como un pedido de 1 ítem a partir de `details` y `orderType`.
 
+### C. Esquema del Cliente (`Customer` — Spec 016)
+
+```json
+{
+  "id": "CLI-sandra-vergara-1a2b3c",
+  "name": "Sandra Vergara",
+  "phone": "+56998170998",
+  "email": "",
+  "address": "Providencia, Depto 402",
+  "notes": "Sin frutos secos",
+  "createdAt": "2026-10-29T11:23:43.827Z",
+  "updatedAt": "2026-12-19T20:30:00.000Z"
+}
+```
+
 ---
 
 ## 2. Decisiones vigentes
@@ -108,7 +128,7 @@ Valores permitidos para estados:
 - **Consolidación Automática por Cliente y Fecha (Spec 006):** Múltiples órdenes destinadas al mismo cliente en la misma fecha de entrega se fusionan en una sola orden multi-ítem unificada mediante `consolidarPedidosPorClienteYFecha`. Normaliza nombres de clientes tolerando tildes, barras y variantes tipográficas, fusiona ítems, suma totales financieros y abonos, manteniendo cero pérdida de información y recalculando el estado de pago.
 - **Logotipo Oficial e Identidad de Marca (Spec 007):** Imagen de marca oficial alojada en `assets/img/logo.jpg` e integrada en el `<header>` principal, favicon de la pestaña del navegador, archivo PWA `manifest.json` y en la cabecera de los comprobantes/tickets imprimibles de entrega (`receipt.js`), sustituyendo el ícono genérico previo por la ilustración auténtica del taller.
 - **Acceso Rápido y Filtrado por Saldo Pendiente (Spec 008):** Botón `#btn-nav-pending-balance` en la barra de navegación principal con badge dinámico de conteo de pedidos con deuda (`#pending-balance-badge`) y chip de filtro en `index.html` con `data-status="saldo-pendiente"`. Al activarse, navega y filtra reactivamente solo los pedidos con saldo por cobrar, exhibiendo en el badge de resumen la cantidad y el monto acumulado por cobrar.
-- **Soporte PWA Standalone para iOS / iPhone (Spec 009):** Metaetiquetas de Web App de Apple (`apple-mobile-web-app-capable="yes"`, `apple-mobile-web-app-status-bar-style="default"`, `apple-mobile-web-app-title="Momentos Cookie"` y `apple-touch-icon`), directiva `viewport-fit=cover`, reglas CSS de áreas seguras (`env(safe-area-inset-*)`), Service Worker `momentos-cookie-v4` para funcionamiento offline completo y guía accesible de instalación para iPhone en el modal de ajustes.
+- **Soporte PWA Standalone para iOS / iPhone (Spec 009):** Metaetiquetas de Web App de Apple (`apple-mobile-web-app-capable="yes"`, `apple-mobile-web-app-status-bar-style="default"`, `apple-mobile-web-app-title="Momentos Cookie"` y `apple-touch-icon`), directiva `viewport-fit=cover`, reglas CSS de áreas seguras (`env(safe-area-inset-*)`), Service Worker `momentos-cookie-v5` (incluyendo `customers.js`) para funcionamiento offline completo y guía accesible de instalación para iPhone en el modal de ajustes.
 - **Títulos y Tipografía Responsiva (Spec 010):** Adaptación bidireccional de títulos mediante variantes `sm:hidden` para vista móvil (iPhone/pantallas reducidas) y `hidden sm:inline` para PC. Aplica a botones de la barra de navegación, encabezados de semáforo de entrega (Atrasados, Hoy, Esta Semana), planilla de horneado y títulos de modales, asegurando lectura limpia y sin cortes sin alterar la lógica de negocio.
 - **Pie de Página (Footer) con Créditos de Autor y Canales de Contacto (Specs 011, 012, 014 y 015):** Elemento semántico `<footer>` ubicado al pie de `index.html` después de `</main>` con estilo artesanal cálido. Contiene los créditos `"Análisis/Diseño de Andres Aguiar V 2612.19 Santiago de Chile Diciembre 2026"` con versión fechada AAMM.DD y enlaces táctiles directos a llamada (`tel:+56933395447`) y WhatsApp (`https://wa.me/56933395447`), adaptado tanto a pantallas móviles (iPhone) como a computadoras de escritorio. **Principio arquitectónico:** El valor del footer es estrictamente fijo/estático, generado como un valor constante al publicar la aplicación; no se calcula dinámicamente con JavaScript en tiempo de ejecución y permanece congelado hasta la siguiente modificación y regeneración de la app.
 - **Separación de Pedidos por Períodos en Todos los Pedidos (Spec 013):**
@@ -128,10 +148,24 @@ Valores permitidos para estados:
   - En `index.html` y `assets/js/ui.js`: se agrega el 5.º bloque `#group-entregados` en Planificación de Entregas (mostrando *Entregados Recientes* de los últimos 30 días por defecto, y el historial completo al elegir `"Todos los estados"` o `"Entregados"` en `#planning-status-filter`).
   - En `assets/js/main.js`: pulsar la pestaña `#tab-orders` restablece el filtro a `"Todos"` para que ningún comprador entregado/pagado quede oculto por filtros previos (sin afectar `#btn-nav-pending-balance`); al iniciar, la hidratación desde `IndexedDB` (`hydrateFromMirror`) se ejecuta antes de cualquier auto-recuperación inicial y solicita `navigator.storage.persist()`.
   - En `assets/js/storage.js`: persistencia dual automática `localStorage` + espejo `IndexedDB` (`momentos_cookie_db`) y bandera `momentos_cookie_initialized` para prevenir sobrescrituras con seed data o pérdida tras purgas de Safari/iPhone.
+- **Base de Datos y Administración CRUD de Clientes (Spec 016):**
+  - Nuevo módulo puro `assets/js/customers.js` (`normalizarClaveCliente`, `validarClienteInput`, `sincronizarClientesDesdePedidos`, `registrarOActualizarClienteDesdePedido`, `calcularMetricasClientes`, `filtrarClientes`). Deduplica estrictamente por nombre normalizado para no colapsar compradores distintos que compartan un teléfono de referencia (como `966694484`).
+  - En `assets/js/storage.js`: CRUD completo (`getCustomers`, `getCustomerById`, `saveCustomer`, `deleteCustomer`, `syncCustomersFromOrders`, `registerCustomerFromOrder`) con espejo automático en `IndexedDB`, lista de exclusión `momentos_cookie_deleted_customers` para no resucitar fichas borradas e integración retrocompatible en `exportBackupJson` / `importBackupJson`.
+  - En `index.html`, `assets/js/ui.js` y `assets/js/main.js`: botón `#tab-customers` con contador `#customers-count-badge`, vista `#view-customers` con buscador y métricas en vivo por cliente, modales nativos `<dialog id="modal-customer">` y `<dialog id="modal-delete-customer">`, botón *Nuevo pedido* en cada tarjeta y selector rápido `#order-customer-select` dentro del formulario de pedido.
 
 ---
 
 ## 3. Historial de cambios
+
+### 2026-12-19 — Implementación de Spec 016: Base de Datos de Clientes y Administración CRUD
+- **T1 a T4 completadas:** Implementado el directorio persistente de compradores de Momentos Cookie con administración CRUD completa e integración con Nuevo Pedido.
+  1. En [assets/js/customers.js](file:///d:/Carpetas/Desarrollos/Desarrollos%20WEB/Momentos%20Cookie/assets/js/customers.js): módulo de lógica pura para extracción automática desde pedidos (preservando clientes independientes con teléfonos compartidos), validación de campos/unicidad, búsqueda sin tildes y métricas de compra en vivo.
+  2. En [assets/js/storage.js](file:///d:/Carpetas/Desarrollos/Desarrollos%20WEB/Momentos%20Cookie/assets/js/storage.js): persistencia CRUD de clientes en `momentos_cookie_customers`, exclusiones en `momentos_cookie_deleted_customers`, espejo redundante en `IndexedDB` e inclusión retrocompatible en backups `.json`.
+  3. En [index.html](file:///d:/Carpetas/Desarrollos/Desarrollos%20WEB/Momentos%20Cookie/index.html), [assets/js/ui.js](file:///d:/Carpetas/Desarrollos/Desarrollos%20WEB/Momentos%20Cookie/assets/js/ui.js) y [assets/js/main.js](file:///d:/Carpetas/Desarrollos/Desarrollos%20WEB/Momentos%20Cookie/assets/js/main.js): botón `#tab-customers` en barra de navegación, vista `#view-customers` con buscador y tarjetas con WhatsApp + Nuevo pedido + Editar + Eliminar, modales nativos `<dialog>` y selector rápido `#order-customer-select` en el formulario de pedido.
+  4. En [sw.js](file:///d:/Carpetas/Desarrollos/Desarrollos%20WEB/Momentos%20Cookie/sw.js): añadido `assets/js/customers.js` y actualizado caché PWA a `momentos-cookie-v5`.
+  5. En [tests/customers.test.js](file:///d:/Carpetas/Desarrollos/Desarrollos%20WEB/Momentos%20Cookie/tests/customers.test.js) y [tests/ios_pwa.test.js](file:///d:/Carpetas/Desarrollos/Desarrollos%20WEB/Momentos%20Cookie/tests/ios_pwa.test.js): suite ampliada a **100/100 pruebas pasando al 100% en verde con `node --test`**.
+- Actualizado [AGENTS.md](file:///d:/Carpetas/Desarrollos/Desarrollos%20WEB/Momentos%20Cookie/AGENTS.md) con el nuevo módulo y pasos de prueba CRUD de clientes.
+- Especificación [specs/016-base-datos-clientes-crud/spec.md](file:///d:/Carpetas/Desarrollos/Desarrollos%20WEB/Momentos%20Cookie/specs/016-base-datos-clientes-crud/spec.md) marcada como `implementada`.
 
 ### 2026-12-19 — Implementación de Spec 015: Retención Persistente y Visibilidad de Compradores Entregados
 - **T1 a T4 completadas:** Corrección integral de las 4 causas raíz por las que los compradores desaparecían poco tiempo después de la entrega.

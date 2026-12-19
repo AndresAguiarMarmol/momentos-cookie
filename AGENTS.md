@@ -23,6 +23,7 @@ La aplicación permite:
 - **Planificar entregas (Vista de Planificación):** Agrupación y orden cronológico por fecha comprometida, con semáforo de urgencia (*Hoy*, *Esta semana*, *Próximas semanas*, *Atrasados / Urgentes*) y cambio rápido de estados.
 - **Búsqueda y gestión global:** Filtrado instantáneo por cliente, teléfono o código de pedido, con opciones completas de edición y eliminación.
 - **Producción, finanzas e historial mensual:** Consolidado de galletas por hornear, métricas globales y desglose mensual con totales (pedidos, galletas, facturado, cobrado, por cobrar) y expansión interactiva de pedidos por mes.
+- **Base de datos y CRUD de clientes:** Directorio poblado automáticamente con todos los compradores históricos, métricas de compras en vivo, búsqueda instantánea, gestión completa (crear, editar, eliminar con confirmación) e integración directa con el formulario de Nuevo Pedido.
 - **Persistencia local resiliente:** Almacenamiento modular en el navegador (`localStorage` / `IndexedDB`), preparado para futuras sincronizaciones con APIs en la nube.
 
 ---
@@ -32,7 +33,7 @@ La aplicación permite:
 - **Tailwind CSS vía CDN:** Configurado en el `<head>` de `index.html` con paleta visual adaptada a repostería artesanal moderna, excelente legibilidad y modo oscuro/claro si aplica.
 - **CSS personalizado:** `assets/css/custom.css` para estilos de taller (contrastes altos, insignias de semáforo de entrega, animaciones y modales).
 - **JavaScript Vanilla Modular (sin bundler ni compilación):**
-  - Módulos organizados por responsabilidad (ej: `storage.js`, `orders.js`, `ui.js`, `main.js`).
+  - Módulos organizados por responsabilidad (ej: `storage.js`, `orders.js`, `customers.js`, `production.js`, `receipt.js`, `ui.js`, `main.js`).
   - Compatible con ejecución directa vía `file://` o servidor estático ligero (`npx serve`, `python -m http.server`).
 - **Iconografía:** Lucide Icons vía CDN (`lucide.createIcons()`).
 
@@ -54,7 +55,8 @@ La aplicación permite:
 4. **Búsqueda y filtros:** Filtrar por texto (nombre, teléfono) y por estado (`Pendiente`, `En producción`, `Listo para entrega`, `Entregado`, `Cancelado`).
 5. **Transición de estados y retención de entregados:** Usar los botones de acción rápida para pasar a "Listo" o "Entregado" y comprobar actualización inmediata en pantalla y almacenamiento; verificar que el pedido entregado permanece visible en el bloque *Entregados Recientes* de Planificación, al filtrar por `"Entregados"` o `"Todos los estados"`, al pulsar la pestaña *Todos los Pedidos* (sin filtros residuales) y tras recargar la página.
 6. **Historial mensual con totales:** Abrir la pestaña *Producción & Métricas*, verificar el desglose mensual ordenado del mes más reciente al más antiguo, comprobar la fila de Total General (excluyendo cancelados), pulsar sobre un mes para expandir sus pedidos y abrir el detalle de un pedido.
-7. **Vista móvil:** Probar en DevTools con viewport móvil (375x667 o 390x844px).
+7. **Base de datos y CRUD de clientes:** Abrir la pestaña *Clientes*, confirmar que aparecen poblados los compradores históricos con sus métricas, probar el buscador, crear un cliente nuevo, editar sus datos (dirección/notas), iniciar un *Nuevo pedido* desde su tarjeta o desde el selector rápido en *Nuevo Pedido* y eliminar una ficha comprobando que no borra pedidos históricos ni reaparece al recargar.
+8. **Vista móvil:** Probar en DevTools con viewport móvil (375x667 o 390x844px).
 
 ---
 

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * assets/js/storage.js
  * Capa de persistencia local resiliente para Momentos Cookie.
  * Encapsula localStorage con tolerancia a errores, fallback en memoria y datos iniciales de demostraciÃ³n.
@@ -7,7 +7,9 @@
 const STORAGE_KEYS = {
   ORDERS: 'momentos_cookie_orders',
   SETTINGS: 'momentos_cookie_settings',
-  INITIALIZED: 'momentos_cookie_initialized'
+  INITIALIZED: 'momentos_cookie_initialized',
+  CUSTOMERS: 'momentos_cookie_customers',
+  DELETED_CUSTOMERS: 'momentos_cookie_deleted_customers'
 };
 
 const IDB_CONFIG = {
@@ -952,41 +954,198 @@ function createStorageService(options = {}) {
     return getOrders();
   }
 
+  function getCustomersHelper() {
+    if (typeof window !== 'undefined' && window.Customers) return window.Customers;
+    if (typeof Customers !== 'undefined') return Customers;
+    if (typeof require !== 'undefined') {
+      try { return require('./customers.js'); } catch { return null; }
+    }
+    return null;
+  }
+
+  function getDeletedCustomerKeys() {
+    const keys = safeGet(STORAGE_KEYS.DELETED_CUSTOMERS, []);
+    return Array.isArray(keys) ? keys : [];
+  }
+
+  function saveDeletedCustomerKeys(keys, opts = {}) {
+    const unique = Array.from(new Set((Array.isArray(keys) ? keys : []).filter(Boolean)));
+    return safeSet(STORAGE_KEYS.DELETED_CUSTOMERS, unique, opts);
+  }
+
+  function getCustomers() {
+    const helper = getCustomersHelper();
+    const raw = safeGet(STORAGE_KEYS.CUSTOMERS, null);
+    if (Array.isArray(raw)) {
+      return helper && helper.normalizarCliente ? raw.map(helper.normalizarCliente) : raw;
+    }
+    // Primera lectura sin catálogo guardado: poblar automáticamente desde pedidos existentes
+    return syncCustomersFromOrders();
+  }
+
+  function getCustomerById(id) {
+    if (!id) return null;
+    return getCustomers().find(c => c.id === id) || null;
+  }
+
+  function saveCustomer(customerInput) {
+    const helper = getCustomersHelper();
+    const existing = safeGet(STORAGE_KEYS.CUSTOMERS, null);
+    const list = Array.isArray(existing) ? existing.map(c => (helper ? helper.normalizarCliente(c) : c)) : syncCustomersFromOrders();
+    const nowIso = new Date().toISOString();
+
+    const normalized = helper
+      ? helper.normalizarCliente({
+          ...customerInput,
+          updatedAt: nowIso
+        })
+      : {
+          id: customerInput.id || `CLI-${Date.now()}`,
+          name: String(customerInput.name || '').trim(),
+          phone: String(customerInput.phone || '').trim(),
+          email: String(customerInput.email || '').trim(),
+          address: String(customerInput.address || '').trim(),
+          notes: String(customerInput.notes || '').trim(),
+          createdAt: customerInput.createdAt || nowIso,
+          updatedAt: nowIso
+        };
+
+    const idx = list.findIndex(c => c.id === normalized.id);
+    if (idx >= 0) {
+      normalized.createdAt = list[idx].createdAt || normalized.createdAt;
+      list[idx] = { ...list[idx], ...normalized };
+    } else {
+      list.push(normalized);
+    }
+
+    // Si estaba en la lista de eliminados y la usuaria lo crea manualmente, quitarlo de exclusiones
+    if (helper && helper.normalizarClaveCliente) {
+      const key = helper.normalizarClaveCliente(normalized.name);
+      const deletedKeys = getDeletedCustomerKeys().filter(k => k !== key);
+      saveDeletedCustomerKeys(deletedKeys);
+    }
+
+    markInitialized();
+    safeSet(STORAGE_KEYS.CUSTOMERS, list);
+    return normalized;
+  }
+
+  function deleteCustomer(id) {
+    if (!id) return false;
+    const helper = getCustomersHelper();
+    const list = getCustomers();
+    const target = list.find(c => c.id === id);
+    if (!target) return false;
+
+    const filtered = list.filter(c => c.id !== id);
+    if (helper && helper.normalizarClaveCliente) {
+      const key = helper.normalizarClaveCliente(target.name);
+      if (key) {
+        const deletedKeys = getDeletedCustomerKeys();
+        if (!deletedKeys.includes(key)) {
+          deletedKeys.push(key);
+          saveDeletedCustomerKeys(deletedKeys);
+        }
+      }
+    }
+
+    markInitialized();
+    safeSet(STORAGE_KEYS.CUSTOMERS, filtered);
+    return true;
+  }
+
+  function syncCustomersFromOrders({ ignoreExcluded = false } = {}) {
+    const helper = getCustomersHelper();
+    const existingRaw = safeGet(STORAGE_KEYS.CUSTOMERS, []);
+    const existing = Array.isArray(existingRaw) ? existingRaw : [];
+    const orders = getOrders();
+    const excludedKeys = ignoreExcluded ? [] : getDeletedCustomerKeys();
+
+    if (!helper || typeof helper.sincronizarClientesDesdePedidos !== 'function') {
+      return existing;
+    }
+
+    const synced = helper.sincronizarClientesDesdePedidos(existing, orders, { excludedKeys });
+    safeSet(STORAGE_KEYS.CUSTOMERS, synced, { syncMirror: isInitialized() });
+    return synced;
+  }
+
+  function registerCustomerFromOrder(order) {
+    const helper = getCustomersHelper();
+    if (!order || !order.customer || !order.customer.name || !helper || typeof helper.registrarOActualizarClienteDesdePedido !== 'function') {
+      return null;
+    }
+    const current = getCustomers();
+    const { customers, customer, key } = helper.registrarOActualizarClienteDesdePedido(current, order);
+
+    if (key) {
+      const deletedKeys = getDeletedCustomerKeys().filter(k => k !== key);
+      saveDeletedCustomerKeys(deletedKeys);
+    }
+
+    markInitialized();
+    safeSet(STORAGE_KEYS.CUSTOMERS, customers);
+    return customer;
+  }
+
   async function hydrateFromMirror() {
     if (!mirror || typeof mirror.get !== 'function') {
       return { restored: false, count: 0 };
     }
     try {
       const primaryOrders = safeGet(STORAGE_KEYS.ORDERS, null);
+      const primaryCustomers = safeGet(STORAGE_KEYS.CUSTOMERS, null);
       const primaryInitialized = isInitialized();
 
       // Si el almacenamiento primario ya contiene datos reales de la usuaria, sincronizar al espejo
-      if (primaryInitialized && Array.isArray(primaryOrders)) {
-        Promise.resolve(mirror.set(STORAGE_KEYS.ORDERS, primaryOrders)).catch(() => {});
+      if (primaryInitialized && (Array.isArray(primaryOrders) || Array.isArray(primaryCustomers))) {
+        if (Array.isArray(primaryOrders)) {
+          Promise.resolve(mirror.set(STORAGE_KEYS.ORDERS, primaryOrders)).catch(() => {});
+        }
+        if (Array.isArray(primaryCustomers)) {
+          Promise.resolve(mirror.set(STORAGE_KEYS.CUSTOMERS, primaryCustomers)).catch(() => {});
+        }
+        Promise.resolve(mirror.set(STORAGE_KEYS.DELETED_CUSTOMERS, getDeletedCustomerKeys())).catch(() => {});
         Promise.resolve(mirror.set(STORAGE_KEYS.INITIALIZED, '1')).catch(() => {});
-        return { restored: false, count: primaryOrders.length };
+        return { restored: false, count: Array.isArray(primaryOrders) ? primaryOrders.length : 0 };
       }
 
       if (Array.isArray(primaryOrders) && primaryOrders.length > 0 && !isOnlyInitialSeed(primaryOrders)) {
         markInitialized();
         Promise.resolve(mirror.set(STORAGE_KEYS.ORDERS, primaryOrders)).catch(() => {});
+        if (Array.isArray(primaryCustomers)) {
+          Promise.resolve(mirror.set(STORAGE_KEYS.CUSTOMERS, primaryCustomers)).catch(() => {});
+        }
         return { restored: false, count: primaryOrders.length };
       }
 
       // El almacenamiento primario está vacío o con seed temporal: intentar recuperar desde el espejo IndexedDB
-      const [mirroredOrders, mirroredSettings, mirroredInit] = await Promise.all([
+      const [mirroredOrders, mirroredSettings, mirroredInit, mirroredCustomers, mirroredDeletedCustomers] = await Promise.all([
         mirror.get(STORAGE_KEYS.ORDERS),
         mirror.get(STORAGE_KEYS.SETTINGS),
-        mirror.get(STORAGE_KEYS.INITIALIZED)
+        mirror.get(STORAGE_KEYS.INITIALIZED),
+        mirror.get(STORAGE_KEYS.CUSTOMERS),
+        mirror.get(STORAGE_KEYS.DELETED_CUSTOMERS)
       ]);
 
-      if (Array.isArray(mirroredOrders) && (mirroredOrders.length > 0 || mirroredInit === '1')) {
-        safeSet(STORAGE_KEYS.ORDERS, mirroredOrders, { syncMirror: false });
+      const hasMirroredOrders = Array.isArray(mirroredOrders) && mirroredOrders.length > 0;
+      const hasMirroredCustomers = Array.isArray(mirroredCustomers) && mirroredCustomers.length > 0;
+
+      if (hasMirroredOrders || hasMirroredCustomers || mirroredInit === '1') {
+        if (Array.isArray(mirroredOrders)) {
+          safeSet(STORAGE_KEYS.ORDERS, mirroredOrders, { syncMirror: false });
+        }
+        if (Array.isArray(mirroredCustomers)) {
+          safeSet(STORAGE_KEYS.CUSTOMERS, mirroredCustomers, { syncMirror: false });
+        }
+        if (Array.isArray(mirroredDeletedCustomers)) {
+          safeSet(STORAGE_KEYS.DELETED_CUSTOMERS, mirroredDeletedCustomers, { syncMirror: false });
+        }
         markInitialized({ syncMirror: false });
         if (mirroredSettings && typeof mirroredSettings === 'object') {
           safeSet(STORAGE_KEYS.SETTINGS, mirroredSettings, { syncMirror: false });
         }
-        return { restored: true, count: mirroredOrders.length };
+        return { restored: true, count: Array.isArray(mirroredOrders) ? mirroredOrders.length : 0 };
       }
     } catch {
       // Degradación silenciosa si el espejo falla
@@ -1019,12 +1178,17 @@ function createStorageService(options = {}) {
   function exportBackupJson() {
     const orders = getOrders();
     const settings = getSettings();
+    const customers = getCustomers();
+    const deletedCustomerKeys = getDeletedCustomerKeys();
     return JSON.stringify({
       version: '1.0',
       exportDate: new Date().toISOString(),
       totalOrders: orders.length,
+      totalCustomers: customers.length,
       settings,
-      orders
+      orders,
+      customers,
+      deletedCustomerKeys
     }, null, 2);
   }
 
@@ -1083,11 +1247,71 @@ function createStorageService(options = {}) {
       }
     }
 
+    let parsedRaw = null;
+    if (typeof rawJson === 'string') {
+      try { parsedRaw = JSON.parse(rawJson); } catch { parsedRaw = null; }
+    } else if (rawJson && typeof rawJson === 'object') {
+      parsedRaw = rawJson;
+    }
+
+    const importedCustomers = parsedRaw && Array.isArray(parsedRaw.customers) ? parsedRaw.customers : null;
+    const importedDeletedKeys = parsedRaw && Array.isArray(parsedRaw.deletedCustomerKeys) ? parsedRaw.deletedCustomerKeys : null;
+
     markInitialized();
     safeSet(STORAGE_KEYS.ORDERS, finalOrders);
 
     if (newSettings && typeof newSettings === 'object') {
       saveSettings(newSettings);
+    }
+
+    // Sincronizar catálogo de clientes con retrocompatibilidad para respaldos antiguos
+    const custHelper = getCustomersHelper();
+    if (mode === 'replace') {
+      if (importedDeletedKeys) {
+        saveDeletedCustomerKeys(importedDeletedKeys);
+      } else {
+        saveDeletedCustomerKeys([]);
+      }
+      if (importedCustomers) {
+        const base = custHelper && custHelper.normalizarCliente
+          ? importedCustomers.map(custHelper.normalizarCliente)
+          : importedCustomers;
+        safeSet(STORAGE_KEYS.CUSTOMERS, base);
+        syncCustomersFromOrders();
+      } else {
+        safeSet(STORAGE_KEYS.CUSTOMERS, []);
+        syncCustomersFromOrders({ ignoreExcluded: true });
+      }
+    } else {
+      if (importedCustomers && importedCustomers.length > 0) {
+        const existing = getCustomers();
+        const byKey = new Map();
+        for (const c of existing) {
+          const k = custHelper ? custHelper.normalizarClaveCliente(c.name) : c.name;
+          if (k) byKey.set(k, c);
+        }
+        for (const rawC of importedCustomers) {
+          const c = custHelper ? custHelper.normalizarCliente(rawC) : rawC;
+          const k = custHelper ? custHelper.normalizarClaveCliente(c.name) : c.name;
+          if (!k) continue;
+          if (byKey.has(k)) {
+            const prev = byKey.get(k);
+            byKey.set(k, {
+              ...prev,
+              ...c,
+              id: prev.id,
+              address: c.address || prev.address,
+              notes: c.notes || prev.notes,
+              email: c.email || prev.email,
+              phone: c.phone || prev.phone
+            });
+          } else {
+            byKey.set(k, c);
+          }
+        }
+        safeSet(STORAGE_KEYS.CUSTOMERS, Array.from(byKey.values()));
+      }
+      syncCustomersFromOrders();
     }
 
     return { success: true, count: finalOrders.length };
@@ -1099,6 +1323,12 @@ function createStorageService(options = {}) {
     saveOrder,
     updateOrderStatus,
     deleteOrder,
+    getCustomers,
+    getCustomerById,
+    saveCustomer,
+    deleteCustomer,
+    syncCustomersFromOrders,
+    registerCustomerFromOrder,
     resetToSeedData,
     restorePreviousData,
     consolidateCurrentOrders,

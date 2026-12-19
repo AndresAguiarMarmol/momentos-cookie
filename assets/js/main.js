@@ -45,6 +45,9 @@ function initApp() {
   // 9. Controladores de Respaldo y Recuperación en Menú Principal (Spec 004)
   setupHeaderBackupHandlers(storage);
 
+  // 10. Controladores de Base de Datos y CRUD de Clientes (Spec 016)
+  setupCustomersHandlers(storage);
+
   // Solicitar almacenamiento persistente en navegador/iOS y rehidratar desde espejo IndexedDB antes de cualquier auto-recuperación (Spec 015)
   if (typeof storage.requestPersistentStorage === 'function') {
     storage.requestPersistentStorage();
@@ -57,15 +60,27 @@ function initApp() {
 
     if (!initialized && isOnlyDemo && storage.restorePreviousData) {
       storage.restorePreviousData();
+      if (typeof storage.syncCustomersFromOrders === 'function') {
+        storage.syncCustomersFromOrders();
+      }
       refreshAllViews(storage);
-    } else if (storage.consolidateCurrentOrders) {
-      storage.consolidateCurrentOrders();
+    } else {
+      if (storage.consolidateCurrentOrders) {
+        storage.consolidateCurrentOrders();
+      }
+      if (typeof storage.syncCustomersFromOrders === 'function') {
+        storage.syncCustomersFromOrders();
+        refreshAllViews(storage);
+      }
     }
   };
 
   if (typeof storage.hydrateFromMirror === 'function') {
     storage.hydrateFromMirror().then((res) => {
       if (res && res.restored) {
+        if (typeof storage.syncCustomersFromOrders === 'function') {
+          storage.syncCustomersFromOrders();
+        }
         if (window.UI && window.UI.updateBusinessBranding) {
           window.UI.updateBusinessBranding(storage.getSettings());
         }
@@ -455,6 +470,9 @@ function setupFormHandlers(storage) {
       const pedido = window.UI ? window.UI.extractOrderFromInputs(inputs) : null;
       if (pedido) {
         storage.saveOrder(pedido);
+        if (typeof storage.registerCustomerFromOrder === 'function') {
+          storage.registerCustomerFromOrder(pedido);
+        }
         if (window.UI) {
           window.UI.showToast(`¡Pedido ${pedido.id} guardado con éxito!`, 'success');
           window.UI.resetForm();
@@ -794,8 +812,184 @@ function setupHeaderBackupHandlers(storage) {
   }
 }
 
+function setupCustomersHandlers(storage) {
+  const searchInput = document.getElementById('customer-search-input');
+  const clearBtn = document.getElementById('customer-search-clear');
+  const btnNewCustomer = document.getElementById('btn-new-customer');
+  const listContainer = document.getElementById('customers-list-container');
+  const modalCustomer = document.getElementById('modal-customer');
+  const btnCloseModal = document.getElementById('btn-close-customer-modal');
+  const btnCancelModal = document.getElementById('btn-cancel-customer-modal');
+  const customerForm = document.getElementById('customer-form');
+  const orderCustomerSelect = document.getElementById('order-customer-select');
+
+  const triggerCustomerSearch = () => {
+    const text = searchInput ? searchInput.value.trim() : '';
+    if (clearBtn) {
+      if (text) clearBtn.classList.remove('hidden');
+      else clearBtn.classList.add('hidden');
+    }
+    if (window.UI && window.UI.renderCustomersView && storage.getCustomers) {
+      window.UI.renderCustomersView(storage.getCustomers(), storage.getOrders(), { searchText: text });
+    }
+  };
+
+  if (searchInput) {
+    searchInput.addEventListener('input', triggerCustomerSearch);
+  }
+
+  if (clearBtn) {
+    clearBtn.addEventListener('click', () => {
+      if (searchInput) {
+        searchInput.value = '';
+        searchInput.focus();
+      }
+      triggerCustomerSearch();
+    });
+  }
+
+  if (btnNewCustomer) {
+    btnNewCustomer.addEventListener('click', () => {
+      if (window.UI && window.UI.openCustomerModal) {
+        window.UI.openCustomerModal(null);
+      }
+    });
+  }
+
+  if (modalCustomer) {
+    if (btnCloseModal) btnCloseModal.addEventListener('click', () => modalCustomer.close());
+    if (btnCancelModal) btnCancelModal.addEventListener('click', () => modalCustomer.close());
+  }
+
+  if (customerForm) {
+    customerForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+
+      const editId = document.getElementById('customer-edit-id')?.value.trim() || '';
+      const name = document.getElementById('cust-name')?.value.trim() || '';
+      const phone = document.getElementById('cust-phone')?.value.trim() || '';
+      const email = document.getElementById('cust-email')?.value.trim() || '';
+      const address = document.getElementById('cust-address')?.value.trim() || '';
+      const notes = document.getElementById('cust-notes')?.value.trim() || '';
+      const errorBox = document.getElementById('customer-form-error');
+
+      const existing = storage.getCustomers ? storage.getCustomers() : [];
+      const helper = window.Customers;
+      const validacion = helper && helper.validarClienteInput
+        ? helper.validarClienteInput({ name, phone }, existing, editId)
+        : { valid: Boolean(name && phone), error: 'Completa nombre y teléfono.' };
+
+      if (!validacion.valid) {
+        if (errorBox) {
+          errorBox.textContent = validacion.error;
+          errorBox.classList.remove('hidden');
+        }
+        return;
+      }
+
+      if (errorBox) errorBox.classList.add('hidden');
+
+      const payload = { name, phone, email, address, notes };
+      if (editId) payload.id = editId;
+
+      const saved = storage.saveCustomer(payload);
+      if (modalCustomer) modalCustomer.close();
+      if (window.UI && window.UI.showToast) {
+        window.UI.showToast(
+          editId ? `Cliente "${saved.name}" actualizado.` : `Cliente "${saved.name}" agregado a la base de datos.`,
+          'success'
+        );
+      }
+      refreshAllViews(storage);
+    });
+  }
+
+  if (listContainer) {
+    listContainer.addEventListener('click', (e) => {
+      const newOrderBtn = e.target.closest('[data-action="new-order-for-customer"]');
+      if (newOrderBtn) {
+        const custId = newOrderBtn.getAttribute('data-id');
+        const customer = storage.getCustomerById ? storage.getCustomerById(custId) : null;
+        if (customer && window.UI && window.UI.populateOrderFormWithCustomer) {
+          window.UI.populateOrderFormWithCustomer(customer);
+        }
+        return;
+      }
+
+      const editBtn = e.target.closest('[data-action="edit-customer"]');
+      if (editBtn) {
+        const custId = editBtn.getAttribute('data-id');
+        const customer = storage.getCustomerById ? storage.getCustomerById(custId) : null;
+        if (customer && window.UI && window.UI.openCustomerModal) {
+          window.UI.openCustomerModal(customer);
+        }
+        return;
+      }
+
+      const delBtn = e.target.closest('[data-action="delete-customer"]');
+      if (delBtn) {
+        const custId = delBtn.getAttribute('data-id');
+        const customer = storage.getCustomerById ? storage.getCustomerById(custId) : null;
+        const modalDel = document.getElementById('modal-delete-customer');
+        const infoEl = document.getElementById('delete-customer-info');
+        const confirmBtn = document.getElementById('btn-confirm-delete-customer');
+        const cancelBtn = document.getElementById('btn-cancel-delete-customer');
+
+        if (customer && modalDel && confirmBtn && cancelBtn) {
+          if (infoEl) {
+            infoEl.textContent = `¿Eliminar a "${customer.name}" del directorio de clientes? Sus pedidos históricos y totales contables se conservarán intactos.`;
+          }
+          modalDel.showModal();
+
+          const onConfirm = () => {
+            storage.deleteCustomer(custId);
+            modalDel.close();
+            if (window.UI && window.UI.showToast) {
+              window.UI.showToast(`Cliente "${customer.name}" eliminado del directorio.`, 'info');
+            }
+            refreshAllViews(storage);
+            cleanup();
+          };
+
+          const onCancel = () => {
+            modalDel.close();
+            cleanup();
+          };
+
+          const cleanup = () => {
+            confirmBtn.removeEventListener('click', onConfirm);
+            cancelBtn.removeEventListener('click', onCancel);
+          };
+
+          confirmBtn.addEventListener('click', onConfirm);
+          cancelBtn.addEventListener('click', onCancel);
+        }
+      }
+    });
+  }
+
+  // Selector rápido de cliente existente en el formulario de Nuevo Pedido (Spec 016)
+  if (orderCustomerSelect) {
+    orderCustomerSelect.addEventListener('change', () => {
+      const custId = orderCustomerSelect.value;
+      if (!custId) return;
+      const customer = storage.getCustomerById ? storage.getCustomerById(custId) : null;
+      if (!customer) return;
+
+      const nameInput = document.getElementById('customer-name');
+      const phoneInput = document.getElementById('customer-phone');
+      const emailInput = document.getElementById('customer-email');
+
+      if (nameInput) nameInput.value = customer.name || '';
+      if (phoneInput) phoneInput.value = customer.phone || '';
+      if (emailInput) emailInput.value = customer.email || '';
+    });
+  }
+}
+
 function refreshAllViews(storage) {
   const orders = storage.getOrders();
+  const customers = typeof storage.getCustomers === 'function' ? storage.getCustomers() : [];
 
   const counterEl = document.getElementById('active-orders-counter');
   if (counterEl) {
@@ -821,6 +1015,9 @@ function refreshAllViews(storage) {
   }
   if (window.UI && window.UI.renderProductionView) {
     window.UI.renderProductionView(orders);
+  }
+  if (window.UI && window.UI.renderCustomersView) {
+    window.UI.renderCustomersView(customers, orders);
   }
 
   if (typeof lucide !== 'undefined' && lucide.createIcons) {

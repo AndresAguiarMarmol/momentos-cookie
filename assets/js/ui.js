@@ -6,6 +6,7 @@
 
 // Dependencias de lógica
 const OrdersHelper = (typeof Orders !== 'undefined') ? Orders : (typeof require !== 'undefined' ? require('./orders.js') : null);
+const CustomersHelper = (typeof Customers !== 'undefined') ? Customers : (typeof require !== 'undefined' ? require('./customers.js') : null);
 const ProductionHelper = (typeof Production !== 'undefined') ? Production : (typeof require !== 'undefined' ? require('./production.js') : null);
 const ReceiptHelper = (typeof Receipt !== 'undefined') ? Receipt : (typeof require !== 'undefined' ? require('./receipt.js') : null);
 
@@ -1666,6 +1667,246 @@ function toggleDepositContainer() {
   }
 }
 
+/**
+ * Renderiza una tarjeta HTML de cliente para la vista CRUD de Clientes (Spec 016)
+ */
+function renderCustomerCardHtml(customer, metrics = {}) {
+  const format = OrdersHelper ? OrdersHelper.formatearMoneda : m => `$${m}`;
+  const safeId = escapeHtmlAttr(customer.id);
+  const safeName = escapeHtmlAttr(customer.name || 'Cliente');
+  const safePhone = escapeHtmlAttr(customer.phone || 'Sin teléfono');
+  const safeEmail = escapeHtmlAttr(customer.email || '');
+  const safeAddress = escapeHtmlAttr(customer.address || '');
+  const safeNotes = escapeHtmlAttr(customer.notes || '');
+
+  const totalPedidos = Number(metrics.totalPedidos) || 0;
+  const totalComprado = Number(metrics.totalComprado) || 0;
+  const saldoPendiente = Number(metrics.saldoPendiente) || 0;
+  const ultimaEntrega = escapeHtmlAttr(metrics.ultimaEntrega || '');
+
+  const waUrl = CustomersHelper && typeof CustomersHelper.construirEnlaceWhatsAppCliente === 'function'
+    ? CustomersHelper.construirEnlaceWhatsAppCliente(customer.phone, customer.name)
+    : `https://wa.me/${String(customer.phone || '').replace(/\D/g, '')}`;
+
+  const saldoBadge = saldoPendiente > 0
+    ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-200">Saldo: ${format(saldoPendiente)}</span>`
+    : (totalPedidos > 0
+        ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">Al día</span>`
+        : `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F0EAE1] text-[#6B5A50]">Sin pedidos</span>`);
+
+  return `
+    <div class="bg-white rounded-2xl border border-[#E8E1D7] p-4 sm:p-5 flex flex-col justify-between shadow-xs space-y-3" data-customer-id="${safeId}">
+      <div class="space-y-2.5">
+        <div class="flex items-start justify-between gap-2 border-b border-[#F0EAE1] pb-2.5">
+          <div class="min-w-0">
+            <h4 class="font-bold text-sm sm:text-base text-cocoa-900 leading-tight truncate">${safeName}</h4>
+            <div class="text-xs text-[#7A6A60] mt-0.5 flex items-center gap-1.5">
+              <i data-lucide="phone" class="w-3.5 h-3.5 text-cookie-600 shrink-0"></i>
+              <span class="truncate">${safePhone}</span>
+            </div>
+            ${safeEmail ? `
+              <div class="text-[11px] text-[#7A6A60] mt-0.5 flex items-center gap-1.5">
+                <i data-lucide="mail" class="w-3 h-3 text-[#8C7B72] shrink-0"></i>
+                <span class="truncate">${safeEmail}</span>
+              </div>
+            ` : ''}
+          </div>
+          <div class="shrink-0 flex flex-col items-end gap-1">
+            ${saldoBadge}
+          </div>
+        </div>
+
+        ${safeAddress ? `
+          <div class="text-xs text-cocoa-800 bg-[#FAF7F2] px-2.5 py-1.5 rounded-lg border border-[#EDE5DA] flex items-start gap-1.5">
+            <i data-lucide="map-pin" class="w-3.5 h-3.5 text-cookie-600 shrink-0 mt-0.5"></i>
+            <span>${safeAddress}</span>
+          </div>
+        ` : ''}
+
+        ${safeNotes ? `
+          <p class="text-[11px] text-[#7A6A60] bg-amber-50/50 p-2 rounded-lg italic border border-amber-100">
+            "${safeNotes}"
+          </p>
+        ` : ''}
+
+        <!-- Métricas en vivo -->
+        <div class="grid grid-cols-3 gap-2 text-center bg-[#FAF7F2] p-2.5 rounded-xl border border-[#EDE5DA]">
+          <div>
+            <span class="block text-[10px] font-semibold text-[#7A6A60]">PEDIDOS</span>
+            <span class="block text-xs sm:text-sm font-bold text-cocoa-900">${totalPedidos}</span>
+          </div>
+          <div>
+            <span class="block text-[10px] font-semibold text-[#7A6A60]">COMPRADO</span>
+            <span class="block text-xs sm:text-sm font-bold text-emerald-700">${format(totalComprado)}</span>
+          </div>
+          <div>
+            <span class="block text-[10px] font-semibold text-[#7A6A60]">ÚLTIMA</span>
+            <span class="block text-[11px] font-bold text-cookie-700 mt-0.5">${ultimaEntrega || '—'}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Acciones CRUD + Nuevo Pedido -->
+      <div class="flex items-center gap-2 pt-3 border-t border-[#F0EAE1]">
+        <button type="button" data-action="new-order-for-customer" data-id="${safeId}"
+          class="flex-1 py-2 px-3 rounded-xl bg-cookie-500 hover:bg-cookie-600 text-white text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-1.5">
+          <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
+          <span>Nuevo pedido</span>
+        </button>
+
+        <a href="${waUrl}" target="_blank" rel="noopener noreferrer"
+          class="p-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors"
+          title="Contactar cliente por WhatsApp">
+          <i data-lucide="message-circle" class="w-4 h-4"></i>
+        </a>
+
+        <button type="button" data-action="edit-customer" data-id="${safeId}"
+          class="p-2.5 rounded-xl bg-[#F0EAE1] hover:bg-[#E5DDD2] text-[#5A4A42] transition-colors"
+          title="Editar cliente">
+          <i data-lucide="edit-3" class="w-4 h-4"></i>
+        </button>
+
+        <button type="button" data-action="delete-customer" data-id="${safeId}"
+          class="p-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-100 transition-colors"
+          title="Eliminar ficha del directorio">
+          <i data-lucide="trash-2" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+/**
+ * Renderiza el selector rápido de clientes en el formulario de Nuevo Pedido.
+ */
+function populateCustomerSelect(customers = []) {
+  if (typeof document === 'undefined') return;
+  const select = document.getElementById('order-customer-select');
+  if (!select) return;
+
+  const sorted = CustomersHelper && typeof CustomersHelper.filtrarClientes === 'function'
+    ? CustomersHelper.filtrarClientes(customers, '')
+    : [...customers];
+
+  const currentVal = select.value;
+  select.innerHTML = `<option value="">-- Nuevo cliente o escribir manualmente --</option>` +
+    sorted.map(c => {
+      const label = c.phone ? `${escapeHtmlAttr(c.name)} (${escapeHtmlAttr(c.phone)})` : escapeHtmlAttr(c.name);
+      return `<option value="${escapeHtmlAttr(c.id)}">${label}</option>`;
+    }).join('');
+
+  if (currentVal && sorted.some(c => c.id === currentVal)) {
+    select.value = currentVal;
+  }
+}
+
+/**
+ * Renderiza la vista completa de Base de Datos y Administración de Clientes.
+ */
+function renderCustomersView(customers = [], orders = [], options = {}) {
+  if (typeof document === 'undefined') return;
+
+  const navBadge = document.getElementById('customers-count-badge');
+  if (navBadge) navBadge.textContent = customers.length;
+
+  populateCustomerSelect(customers);
+
+  const searchInput = document.getElementById('customer-search-input');
+  const searchText = options.searchText !== undefined ? options.searchText : (searchInput ? searchInput.value : '');
+
+  const filtered = CustomersHelper && typeof CustomersHelper.filtrarClientes === 'function'
+    ? CustomersHelper.filtrarClientes(customers, searchText)
+    : customers;
+
+  const metricsMap = CustomersHelper && typeof CustomersHelper.calcularMetricasClientes === 'function'
+    ? CustomersHelper.calcularMetricasClientes(filtered, orders)
+    : {};
+
+  const resultsBadge = document.getElementById('customers-results-badge');
+  if (resultsBadge) {
+    resultsBadge.textContent = `Mostrando ${filtered.length} cliente${filtered.length === 1 ? '' : 's'} (de ${customers.length} en total)`;
+  }
+
+  const container = document.getElementById('customers-list-container');
+  const emptyState = document.getElementById('customers-empty-state');
+  if (!container) return;
+
+  if (filtered.length === 0) {
+    container.innerHTML = '';
+    if (emptyState) emptyState.classList.remove('hidden');
+    return;
+  }
+
+  if (emptyState) emptyState.classList.add('hidden');
+  container.innerHTML = filtered.map(c => renderCustomerCardHtml(c, metricsMap[c.id] || {})).join('');
+
+  if (typeof window !== 'undefined' && window.lucide && typeof window.lucide.createIcons === 'function') {
+    window.lucide.createIcons();
+  }
+}
+
+/**
+ * Abre el modal nativo de Cliente en modo creación o edición.
+ */
+function openCustomerModal(customer = null) {
+  if (typeof document === 'undefined') return;
+  const modal = document.getElementById('modal-customer');
+  const form = document.getElementById('customer-form');
+  const titleEl = document.getElementById('modal-customer-title');
+  const errorBox = document.getElementById('customer-form-error');
+  if (!modal || !form) return;
+
+  form.reset();
+  if (errorBox) {
+    errorBox.textContent = '';
+    errorBox.classList.add('hidden');
+  }
+
+  const idInput = document.getElementById('customer-edit-id');
+  const nameInput = document.getElementById('cust-name');
+  const phoneInput = document.getElementById('cust-phone');
+  const emailInput = document.getElementById('cust-email');
+  const addressInput = document.getElementById('cust-address');
+  const notesInput = document.getElementById('cust-notes');
+
+  if (customer) {
+    if (titleEl) titleEl.textContent = 'Editar Cliente';
+    if (idInput) idInput.value = customer.id || '';
+    if (nameInput) nameInput.value = customer.name || '';
+    if (phoneInput) phoneInput.value = customer.phone || '';
+    if (emailInput) emailInput.value = customer.email || '';
+    if (addressInput) addressInput.value = customer.address || '';
+    if (notesInput) notesInput.value = customer.notes || '';
+  } else {
+    if (titleEl) titleEl.textContent = 'Nuevo Cliente';
+    if (idInput) idInput.value = '';
+  }
+
+  modal.showModal();
+  if (typeof window !== 'undefined' && window.lucide && typeof window.lucide.createIcons === 'function') {
+    window.lucide.createIcons();
+  }
+}
+
+/**
+ * Prellena el formulario de Nuevo Pedido con los datos de un cliente existente y navega a la vista.
+ */
+function populateOrderFormWithCustomer(customer) {
+  if (typeof document === 'undefined' || !customer) return;
+  resetForm();
+  const nameInput = document.getElementById('customer-name');
+  const phoneInput = document.getElementById('customer-phone');
+  const emailInput = document.getElementById('customer-email');
+  const selectInput = document.getElementById('order-customer-select');
+
+  if (nameInput) nameInput.value = customer.name || '';
+  if (phoneInput) phoneInput.value = customer.phone || '';
+  if (emailInput) emailInput.value = customer.email || '';
+  if (selectInput) selectInput.value = customer.id || '';
+
+  switchView('view-form');
+}
+
 // Exportación dual
 const UIModule = {
   validateOrderInput,
@@ -1677,6 +1918,11 @@ const UIModule = {
   renderMonthlyHistoryHtml,
   renderMonthlyHistory,
   toggleMonthlyHistoryMonth,
+  renderCustomerCardHtml,
+  renderCustomersView,
+  populateCustomerSelect,
+  openCustomerModal,
+  populateOrderFormWithCustomer,
   openReceiptModal,
   openSettingsModal,
   openRestoreModal,
