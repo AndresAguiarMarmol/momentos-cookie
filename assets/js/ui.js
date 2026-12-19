@@ -382,19 +382,76 @@ function renderPlanningView(orders = [], options = {}) {
   const filterVal = options.filterStatus || (filterSelect ? filterSelect.value : 'activos');
   const hoy = options.hoy || new Date();
 
-  let filtered = orders;
-  if (filterVal === 'activos') {
-    filtered = orders.filter(o => o.status !== 'Entregado' && o.status !== 'Cancelado');
-  } else if (filterVal !== 'todos') {
-    filtered = orders.filter(o => o.status === filterVal);
+  const gruposTodos = OrdersHelper
+    ? OrdersHelper.agruparPedidosPorSemaforo(orders, hoy)
+    : { atrasados: [], urgenteHoy: [], estaSemana: [], proximas: [], entregados: [], cancelados: [] };
+
+  let filteredActive = orders;
+  if (filterVal === 'activos' || filterVal === 'todos') {
+    filteredActive = orders.filter(o => o.status !== 'Entregado' && o.status !== 'Cancelado');
+  } else if (filterVal === 'Entregado') {
+    filteredActive = [];
+  } else {
+    filteredActive = orders.filter(o => o.status === filterVal);
   }
 
-  const grupos = OrdersHelper ? OrdersHelper.agruparPedidosPorSemaforo(filtered, hoy) : { atrasados: [], urgenteHoy: [], estaSemana: [], proximas: [] };
+  const gruposActivos = OrdersHelper
+    ? OrdersHelper.agruparPedidosPorSemaforo(filteredActive, hoy)
+    : { atrasados: [], urgenteHoy: [], estaSemana: [], proximas: [], entregados: [], cancelados: [] };
 
-  renderBlock('container-atrasados', 'count-atrasados', grupos.atrasados, 'atrasado', 'Sin pedidos atrasados. ¡Excelente trabajo en cocina!');
-  renderBlock('container-hoy', 'count-hoy', grupos.urgenteHoy, 'urgente_hoy', 'No hay entregas pendientes para hoy.');
-  renderBlock('container-esta-semana', 'count-esta-semana', grupos.estaSemana, 'esta_semana', 'Sin pedidos para el resto de esta semana.');
-  renderBlock('container-proximas', 'count-proximas', grupos.proximas, 'proximas', 'Sin entregas registradas para próximas semanas.');
+  const activeGroupIds = ['group-atrasados', 'group-hoy', 'group-esta-semana', 'group-proximas'];
+  for (const gid of activeGroupIds) {
+    const el = document.getElementById(gid);
+    if (el) {
+      if (filterVal === 'Entregado') el.classList.add('hidden');
+      else el.classList.remove('hidden');
+    }
+  }
+
+  renderBlock('container-atrasados', 'count-atrasados', gruposActivos.atrasados, 'atrasado', 'Sin pedidos atrasados. ¡Excelente trabajo en cocina!');
+  renderBlock('container-hoy', 'count-hoy', gruposActivos.urgenteHoy, 'urgente_hoy', 'No hay entregas pendientes para hoy.');
+  renderBlock('container-esta-semana', 'count-esta-semana', gruposActivos.estaSemana, 'esta_semana', 'Sin pedidos para el resto de esta semana.');
+  renderBlock('container-proximas', 'count-proximas', gruposActivos.proximas, 'proximas', 'Sin entregas registradas para próximas semanas.');
+
+  // Bloque 5: Entregados (Spec 015)
+  const groupEntregados = document.getElementById('group-entregados');
+  const titleEntregados = document.getElementById('title-entregados');
+  const todosEntregados = gruposTodos.entregados || [];
+
+  if (groupEntregados) {
+    const mostrarEntregados = filterVal === 'activos' || filterVal === 'todos' || filterVal === 'Entregado';
+    if (!mostrarEntregados) {
+      groupEntregados.classList.add('hidden');
+    } else {
+      groupEntregados.classList.remove('hidden');
+      const entregadosAMostrar = filterVal === 'activos'
+        ? (OrdersHelper && typeof OrdersHelper.filtrarEntregadosRecientes === 'function'
+            ? OrdersHelper.filtrarEntregadosRecientes(todosEntregados, hoy, 30)
+            : todosEntregados)
+        : todosEntregados;
+
+      if (titleEntregados) {
+        if (filterVal === 'activos') {
+          const ocultosAntiguos = todosEntregados.length - entregadosAMostrar.length;
+          titleEntregados.textContent = ocultosAntiguos > 0
+            ? `Entregados Recientes (últimos 30 días · +${ocultosAntiguos} en historial)`
+            : 'Entregados Recientes (últimos 30 días)';
+        } else {
+          titleEntregados.textContent = 'Pedidos Entregados (Historial completo)';
+        }
+      }
+
+      renderBlock(
+        'container-entregados',
+        'count-entregados',
+        entregadosAMostrar,
+        'finalizado',
+        filterVal === 'activos'
+          ? 'Aún no hay pedidos entregados en los últimos 30 días.'
+          : 'Aún no hay pedidos marcados como entregados.'
+      );
+    }
+  }
 }
 
 function renderBlock(containerId, countId, items, categoria, emptyMsg) {

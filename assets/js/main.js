@@ -19,7 +19,7 @@ function initApp() {
   }
 
   // 1. Navegación por pestañas (SPA)
-  setupNavigation();
+  setupNavigation(storage);
 
   // 2. Controladores de interacción del formulario
   setupFormHandlers(storage);
@@ -45,13 +45,39 @@ function initApp() {
   // 9. Controladores de Respaldo y Recuperación en Menú Principal (Spec 004)
   setupHeaderBackupHandlers(storage);
 
-  // Auto-recuperación: si solo existen los 4 pedidos demostrativos base, restaurar automáticamente los pedidos reales consolidados
-  const currentOrders = storage.getOrders();
-  const isOnlyDemo = currentOrders.length === 4 && currentOrders.every(o => o.id && o.id.startsWith('MC-20261028-00'));
-  if (isOnlyDemo && storage.restorePreviousData) {
-    storage.restorePreviousData();
-  } else if (storage.consolidateCurrentOrders) {
-    storage.consolidateCurrentOrders();
+  // Solicitar almacenamiento persistente en navegador/iOS y rehidratar desde espejo IndexedDB antes de cualquier auto-recuperación (Spec 015)
+  if (typeof storage.requestPersistentStorage === 'function') {
+    storage.requestPersistentStorage();
+  }
+
+  const runInitialAutoRecoveryIfNeeded = () => {
+    const currentOrders = storage.getOrders();
+    const isOnlyDemo = currentOrders.length === 4 && currentOrders.every(o => o.id && o.id.startsWith('MC-20261028-00'));
+    const initialized = typeof storage.isInitialized === 'function' ? storage.isInitialized() : false;
+
+    if (!initialized && isOnlyDemo && storage.restorePreviousData) {
+      storage.restorePreviousData();
+      refreshAllViews(storage);
+    } else if (storage.consolidateCurrentOrders) {
+      storage.consolidateCurrentOrders();
+    }
+  };
+
+  if (typeof storage.hydrateFromMirror === 'function') {
+    storage.hydrateFromMirror().then((res) => {
+      if (res && res.restored) {
+        if (window.UI && window.UI.updateBusinessBranding) {
+          window.UI.updateBusinessBranding(storage.getSettings());
+        }
+        refreshAllViews(storage);
+      } else {
+        runInitialAutoRecoveryIfNeeded();
+      }
+    }).catch(() => {
+      runInitialAutoRecoveryIfNeeded();
+    });
+  } else {
+    runInitialAutoRecoveryIfNeeded();
   }
 
   // 10. Aplicar configuración de marca inicial y estado inicial del formulario
@@ -68,7 +94,7 @@ function initApp() {
   refreshAllViews(storage);
 }
 
-function setupNavigation() {
+function setupNavigation(storage) {
   const tabs = document.querySelectorAll('.nav-tab-btn');
   tabs.forEach(tab => {
     tab.addEventListener('click', () => {
@@ -78,6 +104,23 @@ function setupNavigation() {
           const modeInput = document.getElementById('order-mode');
           if (modeInput && modeInput.value === 'edit') {
             window.UI.resetForm();
+          }
+        }
+        if (viewId === 'view-orders') {
+          // Restablecer filtro de estado a "Todos" al entrar directamente a Todos los Pedidos (Spec 015)
+          const filterChips = document.querySelectorAll('#orders-status-filters .filter-chip');
+          filterChips.forEach(c => {
+            const isPending = c.getAttribute('data-status') === 'saldo-pendiente';
+            c.className = `filter-chip px-3 py-1.5 rounded-lg bg-[#F0EAE1] text-[#5A4A42] hover:bg-[#E5DDD2] transition-colors ${isPending ? 'flex items-center gap-1 font-semibold' : ''}`;
+          });
+          const allChip = document.querySelector('#orders-status-filters .filter-chip[data-status="todos"]');
+          if (allChip) {
+            allChip.className = 'filter-chip px-3 py-1.5 rounded-lg bg-cookie-500 text-white font-semibold transition-colors';
+          }
+          if (storage && window.UI.renderAllOrdersView) {
+            const searchInput = document.getElementById('search-input');
+            const text = searchInput ? searchInput.value.trim() : '';
+            window.UI.renderAllOrdersView(storage.getOrders(), { searchText: text, filterStatus: 'todos' });
           }
         }
         window.UI.switchView(viewId);
@@ -229,7 +272,10 @@ function setupCardActionDelegation(storage) {
       if (orderId && nextStatus) {
         storage.updateOrderStatus(orderId, nextStatus);
         if (window.UI) {
-          window.UI.showToast(`Pedido ${orderId} actualizado a "${nextStatus}"`, 'success');
+          const msg = nextStatus === 'Entregado'
+            ? `Pedido ${orderId} marcado como "Entregado". Sigue visible en Entregados y en Todos los Pedidos.`
+            : `Pedido ${orderId} actualizado a "${nextStatus}"`;
+          window.UI.showToast(msg, 'success');
         }
         refreshAllViews(storage);
       }

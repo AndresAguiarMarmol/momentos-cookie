@@ -93,13 +93,24 @@ function agruparPedidosPorSemaforo(pedidos = [], hoy = new Date()) {
     atrasados: [],
     urgenteHoy: [],
     estaSemana: [],
-    proximas: []
+    proximas: [],
+    entregados: [],
+    cancelados: []
   };
 
   const lista = Array.isArray(pedidos) ? pedidos : [];
   const ordenados = ordenarPedidosPorFecha(lista);
 
   for (const pedido of ordenados) {
+    if (pedido.status === 'Entregado') {
+      grupos.entregados.push(pedido);
+      continue;
+    }
+    if (pedido.status === 'Cancelado') {
+      grupos.cancelados.push(pedido);
+      continue;
+    }
+
     const fecha = (pedido.dates && pedido.dates.deliveryDate) || '';
     const hora = (pedido.dates && pedido.dates.deliveryTime) || '';
     const categoria = clasificarPedidoPorUrgencia(fecha, hora, pedido.status, hoy);
@@ -115,7 +126,33 @@ function agruparPedidosPorSemaforo(pedidos = [], hoy = new Date()) {
     }
   }
 
+  // Entregados y cancelados ordenados del más reciente al más antiguo
+  grupos.entregados.reverse();
+  grupos.cancelados.reverse();
+
   return grupos;
+}
+
+/**
+ * Filtra pedidos entregados cuya fecha de entrega esté dentro de los últimos N días
+ * respecto a `hoy` (incluyendo entregados de hoy o con fecha futura ya entregados).
+ */
+function filtrarEntregadosRecientes(entregados = [], hoy = new Date(), dias = 30) {
+  if (!Array.isArray(entregados) || entregados.length === 0) return [];
+  const ref = (hoy instanceof Date && !isNaN(hoy)) ? hoy : new Date();
+  const inicioHoy = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate(), 0, 0, 0, 0);
+  const limiteMs = inicioHoy.getTime() - Math.max(0, Number(dias) || 30) * 24 * 60 * 60 * 1000;
+
+  return entregados.filter(pedido => {
+    const rawFecha = (pedido.dates && pedido.dates.deliveryDate) ||
+                     (pedido.dates && pedido.dates.createdAt && String(pedido.dates.createdAt).slice(0, 10)) ||
+                     '';
+    if (!rawFecha) return true;
+    const partes = rawFecha.split('-').map(Number);
+    if (partes.length < 3 || isNaN(partes[0]) || isNaN(partes[1]) || isNaN(partes[2])) return true;
+    const fechaPedido = new Date(partes[0], partes[1] - 1, partes[2], 0, 0, 0, 0).getTime();
+    return fechaPedido >= limiteMs;
+  });
 }
 
 function normalizarTexto(texto) {
@@ -316,11 +353,20 @@ function consolidarPedidosPorClienteYFecha(pedidos = []) {
   if (!Array.isArray(pedidos) || pedidos.length === 0) return [];
 
   const grupos = new Map();
+  const resultado = [];
 
   for (const rawPedido of pedidos) {
     const p = normalizeOrder(rawPedido);
+    const fechaKey = (p.dates && p.dates.deliveryDate ? String(p.dates.deliveryDate).trim() : '');
+    const esFinalizado = p.status === 'Entregado' || p.status === 'Cancelado';
+
+    // Nunca fusionar pedidos ya entregados/cancelados ni pedidos sin fecha comprometida
+    if (esFinalizado || !fechaKey) {
+      resultado.push(p);
+      continue;
+    }
+
     const clienteKey = normalizarClaveCliente(p.customer?.name);
-    const fechaKey = (p.dates?.deliveryDate || 'sin-fecha').trim();
     const key = `${clienteKey}_${fechaKey}`;
 
     if (!grupos.has(key)) {
@@ -328,8 +374,6 @@ function consolidarPedidosPorClienteYFecha(pedidos = []) {
     }
     grupos.get(key).push(p);
   }
-
-  const resultado = [];
 
   for (const [, lista] of grupos.entries()) {
     if (lista.length === 1) {
@@ -544,6 +588,7 @@ const OrdersModule = {
   clasificarPedidoPorUrgencia,
   ordenarPedidosPorFecha,
   agruparPedidosPorSemaforo,
+  filtrarEntregadosRecientes,
   agruparPedidosPorPeriodo,
   normalizarTexto,
   filtrarPedidos,

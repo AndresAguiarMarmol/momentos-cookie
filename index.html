@@ -172,11 +172,12 @@
         <div class="flex items-center gap-2">
           <label for="planning-status-filter" class="text-xs font-semibold text-[#7A6A60]">Filtrar:</label>
           <select id="planning-status-filter" class="text-xs font-medium bg-[#FAF7F2] border border-[#DCD3C7] rounded-lg px-3 py-1.5 focus:ring-2 focus:ring-cookie-500 outline-none">
-            <option value="activos" selected>Solo Activos (Pendiente / En producción / Listo)</option>
-            <option value="todos">Todos los estados</option>
+            <option value="activos" selected>Activos + Entregados recientes</option>
+            <option value="todos">Todos los estados (incl. todos los entregados)</option>
             <option value="Pendiente">Pendientes</option>
             <option value="En producción">En producción</option>
             <option value="Listo para entrega">Listos para entrega</option>
+            <option value="Entregado">Entregados</option>
           </select>
         </div>
       </div>
@@ -252,6 +253,24 @@
           </span>
         </div>
         <div id="container-proximas" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <!-- Tarjetas renderizadas dinámicamente -->
+        </div>
+      </div>
+
+      <!-- BLOQUE 5: Entregados (Recientes o Todos según filtro - Spec 015) -->
+      <div id="group-entregados" class="space-y-3 pt-2 border-t border-[#E8E1D7]">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="w-3 h-3 rounded-full bg-slate-500"></span>
+            <h3 id="title-entregados" class="font-bold text-sm sm:text-base text-slate-800 flex items-center gap-1.5">
+              Entregados Recientes (últimos 30 días)
+            </h3>
+          </div>
+          <span id="count-entregados" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-800 border border-slate-200 whitespace-nowrap">
+            0
+          </span>
+        </div>
+        <div id="container-entregados" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           <!-- Tarjetas renderizadas dinámicamente -->
         </div>
       </div>
@@ -701,7 +720,7 @@
        ======================================================================= -->
   <footer class="mt-auto bg-white border-t border-[#E8E1D7] py-4 px-4 sm:px-6 lg:px-8 text-xs text-[#7A6A60] shadow-xs">
     <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-center text-center gap-x-2 gap-y-1">
-      <span>Análisis/Diseño de Andres Aguiar V 2612.14 Santiago de Chile Diciembre 2026</span>
+      <span>Análisis/Diseño de Andres Aguiar V 2612.19 Santiago de Chile Diciembre 2026</span>
       <span class="text-[#A89F91]">-</span>
       <span>Contacto <a href="tel:+56933395447" class="font-semibold text-cookie-700 hover:text-cookie-800 underline underline-offset-2 transition-colors">+56933395447</a></span>
       <span class="text-[#A89F91]">-</span>

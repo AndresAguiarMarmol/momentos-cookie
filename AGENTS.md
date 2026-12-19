@@ -52,7 +52,7 @@ La aplicación permite:
 2. **Persistencia:** Recargar la página (`F5`) y verificar que los pedidos persistan sin alteraciones ni errores de parseo.
 3. **Planificación y semáforo:** Crear pedidos con entrega hoy, en 24h, fecha pasada y semanas futuras. Verificar que se clasifiquen correctamente en los bloques y que las alertas visuales destaquen los urgentes/atrasados.
 4. **Búsqueda y filtros:** Filtrar por texto (nombre, teléfono) y por estado (`Pendiente`, `En producción`, `Listo para entrega`, `Entregado`, `Cancelado`).
-5. **Transición de estados:** Usar los botones de acción rápida para pasar a "Listo" o "Entregado" y comprobar actualización inmediata en pantalla y almacenamiento.
+5. **Transición de estados y retención de entregados:** Usar los botones de acción rápida para pasar a "Listo" o "Entregado" y comprobar actualización inmediata en pantalla y almacenamiento; verificar que el pedido entregado permanece visible en el bloque *Entregados Recientes* de Planificación, al filtrar por `"Entregados"` o `"Todos los estados"`, al pulsar la pestaña *Todos los Pedidos* (sin filtros residuales) y tras recargar la página.
 6. **Historial mensual con totales:** Abrir la pestaña *Producción & Métricas*, verificar el desglose mensual ordenado del mes más reciente al más antiguo, comprobar la fila de Total General (excluyendo cancelados), pulsar sobre un mes para expandir sus pedidos y abrir el detalle de un pedido.
 7. **Vista móvil:** Probar en DevTools con viewport móvil (375x667 o 390x844px).
 

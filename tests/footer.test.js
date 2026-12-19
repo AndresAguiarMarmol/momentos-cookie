@@ -10,17 +10,17 @@ test('T1.1: El documento index.html contiene un elemento semántico <footer>', (
   assert.match(html, /<footer[\s\S]*?<\/footer>/i, 'Debe existir un elemento <footer> en index.html');
 });
 
-test('T1.2: El <footer> contiene los créditos completos con versión y fecha actual (2612.14 / Diciembre 2026)', () => {
+test('T1.2: El <footer> contiene los créditos completos con versión y fecha actual (2612.19 / Diciembre 2026)', () => {
   const html = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf-8');
   const footerMatch = html.match(/<footer[\s\S]*?<\/footer>/i);
   assert.ok(footerMatch, 'El footer debe existir');
   const footerHtml = footerMatch[0];
   
-  // Debe contener: Análisis/Diseño de Andres Aguiar V 2612.14 Santiago de Chile Diciembre 2026
+  // Debe contener: Análisis/Diseño de Andres Aguiar V 2612.19 Santiago de Chile Diciembre 2026
   assert.match(
     footerHtml,
-    /Análisis\/Diseño\s+de\s+Andres\s+Aguiar\s+V\s+2612\.14\s+Santiago\s+de\s+Chile\s+Diciembre\s+2026/i,
-    'El footer debe contener el texto de análisis/diseño con versión 2612.14 y Santiago de Chile Diciembre 2026'
+    /Análisis\/Diseño\s+de\s+Andres\s+Aguiar\s+V\s+2612\.19\s+Santiago\s+de\s+Chile\s+Diciembre\s+2026/i,
+    'El footer debe contener el texto de análisis/diseño con versión 2612.19 y Santiago de Chile Diciembre 2026'
   );
 });
 
@@ -58,7 +58,7 @@ test('T1.4: El pie de página es un valor fijo estático en index.html y no se m
     );
     assert.doesNotMatch(
       content,
-      /2612\.14/i,
+      /2612\.19/i,
       `${relPath} no debe inyectar la versión estática del footer en runtime`
     );
   }

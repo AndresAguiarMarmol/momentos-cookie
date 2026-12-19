@@ -6,8 +6,83 @@
 
 const STORAGE_KEYS = {
   ORDERS: 'momentos_cookie_orders',
-  SETTINGS: 'momentos_cookie_settings'
+  SETTINGS: 'momentos_cookie_settings',
+  INITIALIZED: 'momentos_cookie_initialized'
 };
+
+const IDB_CONFIG = {
+  DB_NAME: 'momentos_cookie_db',
+  DB_VERSION: 1,
+  STORE_NAME: 'kv'
+};
+
+/**
+ * Crea un adaptador espejo en IndexedDB para respaldo redundante local (resiliente ante purgas de localStorage en iOS/Safari).
+ * Degrada silenciosamente a no-op si IndexedDB no está disponible (Node.js o modo privado estricto).
+ */
+function createIndexedDbMirror() {
+  if (typeof indexedDB === 'undefined') {
+    return {
+      async get() { return null; },
+      async set() { return false; }
+    };
+  }
+
+  let dbPromise = null;
+
+  function openDb() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise((resolve) => {
+      try {
+        const req = indexedDB.open(IDB_CONFIG.DB_NAME, IDB_CONFIG.DB_VERSION);
+        req.onupgradeneeded = (event) => {
+          const db = event.target.result;
+          if (!db.objectStoreNames.contains(IDB_CONFIG.STORE_NAME)) {
+            db.createObjectStore(IDB_CONFIG.STORE_NAME);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+    return dbPromise;
+  }
+
+  return {
+    async get(key) {
+      const db = await openDb();
+      if (!db) return null;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(IDB_CONFIG.STORE_NAME, 'readonly');
+          const store = tx.objectStore(IDB_CONFIG.STORE_NAME);
+          const req = store.get(key);
+          req.onsuccess = () => resolve(req.result !== undefined ? req.result : null);
+          req.onerror = () => resolve(null);
+        } catch {
+          resolve(null);
+        }
+      });
+    },
+    async set(key, value) {
+      const db = await openDb();
+      if (!db) return false;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(IDB_CONFIG.STORE_NAME, 'readwrite');
+          const store = tx.objectStore(IDB_CONFIG.STORE_NAME);
+          store.put(value, key);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        } catch {
+          resolve(false);
+        }
+      });
+    }
+  };
+}
 
 const StorageProductionHelper = (typeof Production !== 'undefined') ? Production : (typeof require !== 'undefined' ? require('./production.js') : null);
 
@@ -739,6 +814,33 @@ function createStorageService(options = {}) {
     };
   })();
 
+  const mirror = options.mirror || createIndexedDbMirror();
+
+  function isInitialized() {
+    try {
+      return storage.getItem(STORAGE_KEYS.INITIALIZED) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  function markInitialized({ syncMirror = true } = {}) {
+    try {
+      storage.setItem(STORAGE_KEYS.INITIALIZED, '1');
+    } catch {
+      // Ignorar fallo de storage
+    }
+    if (syncMirror && mirror && typeof mirror.set === 'function') {
+      Promise.resolve(mirror.set(STORAGE_KEYS.INITIALIZED, '1')).catch(() => {});
+    }
+  }
+
+  function isOnlyInitialSeed(orders) {
+    return Array.isArray(orders) &&
+      orders.length === INITIAL_SEED_ORDERS.length &&
+      orders.every(o => o && o.id && o.id.startsWith('MC-20261028-00'));
+  }
+
   function safeGet(key, defaultValue = null) {
     try {
       const raw = storage.getItem(key);
@@ -751,22 +853,33 @@ function createStorageService(options = {}) {
     }
   }
 
-  function safeSet(key, value) {
+  function safeSet(key, value, { syncMirror = true } = {}) {
+    let ok = false;
     try {
       storage.setItem(key, JSON.stringify(value));
-      return true;
+      ok = true;
     } catch {
-      return false;
+      ok = false;
     }
+    if (syncMirror && mirror && typeof mirror.set === 'function') {
+      Promise.resolve(mirror.set(key, value)).catch(() => {});
+    }
+    return ok;
   }
 
   function getOrders() {
     let orders = safeGet(STORAGE_KEYS.ORDERS, null);
-    if (!Array.isArray(orders) || orders.length === 0) {
-      // Precarga con seed data demostrativa si estÃ¡ vacÃ­o
-      orders = JSON.parse(JSON.stringify(INITIAL_SEED_ORDERS));
-      safeSet(STORAGE_KEYS.ORDERS, orders);
+    if (Array.isArray(orders)) {
+      if (orders.length > 0 || isInitialized()) {
+        return orders;
+      }
     }
+    if (isInitialized()) {
+      return [];
+    }
+    // Precarga con seed data demostrativa solo si no fue inicializada (sin sobreescribir el espejo IndexedDB)
+    orders = JSON.parse(JSON.stringify(INITIAL_SEED_ORDERS));
+    safeSet(STORAGE_KEYS.ORDERS, orders, { syncMirror: false });
     return orders;
   }
 
@@ -788,6 +901,7 @@ function createStorageService(options = {}) {
       orders.push(order);
     }
 
+    markInitialized();
     safeSet(STORAGE_KEYS.ORDERS, orders);
     return order;
   }
@@ -797,6 +911,7 @@ function createStorageService(options = {}) {
     const index = orders.findIndex(o => o.id === id);
     if (index >= 0) {
       orders[index].status = newStatus;
+      markInitialized();
       safeSet(STORAGE_KEYS.ORDERS, orders);
       return orders[index];
     }
@@ -807,6 +922,7 @@ function createStorageService(options = {}) {
     const orders = getOrders();
     const filtered = orders.filter(o => o.id !== id);
     if (filtered.length !== orders.length) {
+      markInitialized();
       safeSet(STORAGE_KEYS.ORDERS, filtered);
       return true;
     }
@@ -814,6 +930,7 @@ function createStorageService(options = {}) {
   }
 
   function resetToSeedData() {
+    markInitialized();
     safeSet(STORAGE_KEYS.ORDERS, JSON.parse(JSON.stringify(INITIAL_SEED_ORDERS)));
     return getOrders();
   }
@@ -823,15 +940,69 @@ function createStorageService(options = {}) {
     const helper = (typeof Orders !== 'undefined') ? Orders : (typeof require !== 'undefined' ? require('./orders.js') : null);
     if (helper && typeof helper.consolidarPedidosPorClienteYFecha === 'function') {
       const consolidated = helper.consolidarPedidosPorClienteYFecha(orders);
-      safeSet(STORAGE_KEYS.ORDERS, consolidated);
+      safeSet(STORAGE_KEYS.ORDERS, consolidated, { syncMirror: isInitialized() });
       return consolidated;
     }
     return orders;
   }
 
   function restorePreviousData() {
+    markInitialized();
     safeSet(STORAGE_KEYS.ORDERS, JSON.parse(JSON.stringify(RECOVERED_ORDERS)));
     return getOrders();
+  }
+
+  async function hydrateFromMirror() {
+    if (!mirror || typeof mirror.get !== 'function') {
+      return { restored: false, count: 0 };
+    }
+    try {
+      const primaryOrders = safeGet(STORAGE_KEYS.ORDERS, null);
+      const primaryInitialized = isInitialized();
+
+      // Si el almacenamiento primario ya contiene datos reales de la usuaria, sincronizar al espejo
+      if (primaryInitialized && Array.isArray(primaryOrders)) {
+        Promise.resolve(mirror.set(STORAGE_KEYS.ORDERS, primaryOrders)).catch(() => {});
+        Promise.resolve(mirror.set(STORAGE_KEYS.INITIALIZED, '1')).catch(() => {});
+        return { restored: false, count: primaryOrders.length };
+      }
+
+      if (Array.isArray(primaryOrders) && primaryOrders.length > 0 && !isOnlyInitialSeed(primaryOrders)) {
+        markInitialized();
+        Promise.resolve(mirror.set(STORAGE_KEYS.ORDERS, primaryOrders)).catch(() => {});
+        return { restored: false, count: primaryOrders.length };
+      }
+
+      // El almacenamiento primario está vacío o con seed temporal: intentar recuperar desde el espejo IndexedDB
+      const [mirroredOrders, mirroredSettings, mirroredInit] = await Promise.all([
+        mirror.get(STORAGE_KEYS.ORDERS),
+        mirror.get(STORAGE_KEYS.SETTINGS),
+        mirror.get(STORAGE_KEYS.INITIALIZED)
+      ]);
+
+      if (Array.isArray(mirroredOrders) && (mirroredOrders.length > 0 || mirroredInit === '1')) {
+        safeSet(STORAGE_KEYS.ORDERS, mirroredOrders, { syncMirror: false });
+        markInitialized({ syncMirror: false });
+        if (mirroredSettings && typeof mirroredSettings === 'object') {
+          safeSet(STORAGE_KEYS.SETTINGS, mirroredSettings, { syncMirror: false });
+        }
+        return { restored: true, count: mirroredOrders.length };
+      }
+    } catch {
+      // Degradación silenciosa si el espejo falla
+    }
+    return { restored: false, count: 0 };
+  }
+
+  async function requestPersistentStorage() {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.storage && typeof navigator.storage.persist === 'function') {
+        return await navigator.storage.persist();
+      }
+    } catch {
+      // Ignorar en entornos sin soporte
+    }
+    return false;
   }
 
   function getSettings() {
@@ -912,6 +1083,7 @@ function createStorageService(options = {}) {
       }
     }
 
+    markInitialized();
     safeSet(STORAGE_KEYS.ORDERS, finalOrders);
 
     if (newSettings && typeof newSettings === 'object') {
@@ -930,6 +1102,9 @@ function createStorageService(options = {}) {
     resetToSeedData,
     restorePreviousData,
     consolidateCurrentOrders,
+    isInitialized,
+    hydrateFromMirror,
+    requestPersistentStorage,
     getSettings,
     saveSettings,
     exportBackupJson,

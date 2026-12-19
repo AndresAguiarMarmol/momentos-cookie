@@ -36,9 +36,9 @@ test('T1.5: manifest.json está configurado para modo standalone con alcance y a
   assert.equal(manifest.short_name, 'Momentos Cookie', 'manifest.json debe tener short_name "Momentos Cookie"');
 });
 
-test('T1.6: sw.js incluye todos los módulos y el logotipo oficial en ASSETS_TO_CACHE con versión v3', () => {
+test('T1.6: sw.js incluye todos los módulos y el logotipo oficial en ASSETS_TO_CACHE con versión v4', () => {
   const swCode = fs.readFileSync(path.join(ROOT_DIR, 'sw.js'), 'utf-8');
-  assert.match(swCode, /momentos-cookie-v3/i, 'sw.js debe usar versión de caché v3');
+  assert.match(swCode, /momentos-cookie-v4/i, 'sw.js debe usar versión de caché v4');
   assert.match(swCode, /assets\/img\/logo\.jpg/i, 'sw.js debe cachear assets/img/logo.jpg');
   assert.match(swCode, /assets\/js\/production\.js/i, 'sw.js debe cachear production.js');
   assert.match(swCode, /assets\/js\/receipt\.js/i, 'sw.js debe cachear receipt.js');
